@@ -1,0 +1,309 @@
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { Palette, Radius, Typography } from '../../constants/theme';
+import {
+  createAndRunImportJob,
+  subscribeImportJob,
+  updateTenantConfig,
+} from '../../services/devPortalService';
+import type { ImportEntityType, ImportFormat, ImportJob } from '../../types/devPortal';
+import {
+  autoDetectColumnMapping,
+  ENTITY_TARGET_FIELDS,
+  parseCsv,
+  validateImportBatch,
+} from '../../utils/importExport';
+import { useDevPortal } from './DevPortalContext';
+import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
+
+export default function DevImportWizard({ embedded = false }: { embedded?: boolean }) {
+  const { activeTenant, setActiveTenant, session, navParams, goBack } = useDevPortal();
+  const initialEntity = (navParams.entityType as ImportEntityType | undefined) ?? 'rooms';
+
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [entityType, setEntityType] = useState<ImportEntityType>(initialEntity);
+  const [fileName, setFileName] = useState('');
+  const [format, setFormat] = useState<ImportFormat>('csv');
+  const [rawText, setRawText] = useState('');
+  const [rawBlob, setRawBlob] = useState<Blob | null>(null);
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [activeJob, setActiveJob] = useState<ImportJob | null>(null);
+  const [running, setRunning] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  const tenantId = activeTenant?.id ?? session.tenantId;
+
+  useEffect(() => {
+    if (!activeJob?.id) return;
+    return subscribeImportJob(activeJob.id, (updated) => {
+      setActiveJob(updated);
+    });
+  }, [activeJob?.id]);
+
+  const handlePickFile = async () => {
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'application/json', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      const name = asset.name || 'import.csv';
+      const lower = name.toLowerCase();
+      const detectedFmt: ImportFormat = lower.endsWith('.xlsx')
+        ? 'xlsx'
+        : lower.endsWith('.json')
+        ? 'json'
+        : 'csv';
+
+      setFileName(name);
+      setFormat(detectedFmt);
+
+      const response = await fetch(asset.uri);
+      const blob = await response.blob();
+      setRawBlob(blob);
+
+      if (detectedFmt === 'xlsx') {
+        setHeaders([]);
+        setRows([]);
+        setToast({
+          msg: 'XLSX file staged. Edge worker will parse all sheets; click Next to review mapping.',
+          type: 'success',
+        });
+        setStep(2);
+        return;
+      }
+
+      const text = await blob.text();
+      setRawText(text);
+
+      if (detectedFmt === 'json') {
+        const parsedJson = JSON.parse(text);
+        const arr = Array.isArray(parsedJson) ? parsedJson : [];
+        const hdrs = arr[0] ? Object.keys(arr[0]) : [];
+        setHeaders(hdrs);
+        setRows(arr);
+        setMapping(autoDetectColumnMapping(entityType, hdrs));
+      } else {
+        const parsedCsv = parseCsv(text);
+        setHeaders(parsedCsv.headers);
+        setRows(parsedCsv.rows);
+        setMapping(autoDetectColumnMapping(entityType, parsedCsv.headers));
+      }
+      setStep(2);
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : 'File read error', type: 'error' });
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!activeTenant) return;
+    try {
+      const updated = await updateTenantConfig(
+        activeTenant.id,
+        {
+          config: {
+            ...(activeTenant.config ?? {}),
+            importTemplates: {
+              ...(activeTenant.config?.importTemplates ?? {}),
+              [entityType]: mapping,
+            },
+          },
+        },
+        { uid: session.uid, role: session.role },
+        `Saved import mapping template for ${entityType}`
+      );
+      setActiveTenant(updated);
+      setToast({ msg: `Saved ${entityType} column mapping template.`, type: 'success' });
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : 'Save template failed', type: 'error' });
+    }
+  };
+
+  const dryRun = validateImportBatch(entityType, rows, mapping, 50);
+
+  const handleConfirmImport = async () => {
+    if (!tenantId) {
+      setToast({ msg: 'Select a tenant first.', type: 'error' });
+      return;
+    }
+    setRunning(true);
+    try {
+      const job = await createAndRunImportJob({
+        tenantId,
+        createdBy: session.uid,
+        entityType,
+        format,
+        fileName: fileName || `import.${format}`,
+        fileContent: rawBlob ?? rawText,
+        columnMapping: mapping,
+        totalRows: rows.length,
+      });
+      setActiveJob(job);
+      setStep(4);
+      setToast({ msg: 'Import job queued & worker started.', type: 'success' });
+    } catch (err) {
+      setToast({ msg: err instanceof Error ? err.message : 'Import start failed', type: 'error' });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const pct =
+    activeJob && activeJob.total_rows > 0
+      ? Math.min(100, Math.round((activeJob.processed_rows / activeJob.total_rows) * 100))
+      : 0;
+
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+      {!embedded ? (
+        <DevPageHeader
+          title="Import Wizard"
+          subtitle={`Step ${step} of 4 · ${entityType}`}
+          onBack={goBack}
+        />
+      ) : null}
+      <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
+
+      {step === 1 ? (
+        <DevCard>
+          <Text style={styles.cardTitle}>1. Choose Entity & File (CSV / XLSX / JSON)</Text>
+          <View style={styles.chipRow}>
+            {(['rooms', 'members', 'staff', 'transactions', 'deposits'] as ImportEntityType[]).map((e) => (
+              <TouchableOpacity
+                key={e}
+                style={[styles.chip, entityType === e && styles.chipActive]}
+                onPress={() => setEntityType(e)}
+              >
+                <Text style={[styles.chipText, entityType === e && styles.chipTextActive]}>{e}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <DevButton label="Select File via Picker" icon="file-plus" onPress={() => void handlePickFile()} />
+        </DevCard>
+      ) : null}
+
+      {step === 2 ? (
+        <DevCard>
+          <Text style={styles.cardTitle}>2. Column Mapping ({fileName})</Text>
+          {ENTITY_TARGET_FIELDS[entityType].map((field) => {
+            const currentSrc = mapping[field.key] ?? '';
+            return (
+              <View key={field.key} style={styles.mapRow}>
+                <Text style={styles.mapTarget}>
+                  {field.key} {field.required ? '*' : ''}
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {headers.map((h) => (
+                    <TouchableOpacity
+                      key={h}
+                      style={[styles.chip, currentSrc === h && styles.chipActive]}
+                      onPress={() => setMapping((prev) => ({ ...prev, [field.key]: h }))}
+                    >
+                      <Text style={[styles.chipText, currentSrc === h && styles.chipTextActive]}>
+                        {h}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            );
+          })}
+          <View style={styles.navBtns}>
+            <DevButton label="Save Template" small variant="secondary" onPress={() => void handleSaveTemplate()} />
+            <DevButton label="Dry-Run Preview" small onPress={() => setStep(3)} />
+          </View>
+        </DevCard>
+      ) : null}
+
+      {step === 3 ? (
+        <DevCard>
+          <Text style={styles.cardTitle}>
+            3. Dry-Run Preview (First 50 of {dryRun.totalRows} rows)
+          </Text>
+          <Text style={styles.summaryText}>
+            Valid: {dryRun.validCount} · Errors: {dryRun.errorCount}
+          </Text>
+          {dryRun.preview.map((r) => (
+            <View key={r.rowNumber} style={styles.previewRow}>
+              <Text style={styles.previewNum}>#{r.rowNumber}</Text>
+              <Text style={styles.previewVal} numberOfLines={1}>
+                {JSON.stringify(r.mapped)}
+              </Text>
+              <DevBadge label={r.valid ? 'OK' : r.errors[0] || 'Error'} tone={r.valid ? 'success' : 'danger'} />
+            </View>
+          ))}
+          <View style={styles.navBtns}>
+            <DevButton label="Back" small variant="secondary" onPress={() => setStep(2)} />
+            <DevButton
+              label="Confirm & Run Import"
+              small
+              loading={running}
+              onPress={() => void handleConfirmImport()}
+            />
+          </View>
+        </DevCard>
+      ) : null}
+
+      {step === 4 && activeJob ? (
+        <DevCard>
+          <Text style={styles.cardTitle}>4. Import Progress ({activeJob.status.toUpperCase()})</Text>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${pct}%` }]} />
+          </View>
+          <Text style={styles.summaryText}>
+            Processed {activeJob.processed_rows} / {activeJob.total_rows} · Succeeded: {activeJob.success_rows} · Errors: {activeJob.error_rows}
+          </Text>
+          {activeJob.errors_csv_path ? (
+            <Text style={styles.meta}>Error CSV stored at: {activeJob.errors_csv_path}</Text>
+          ) : null}
+          <DevButton label="Start Another Import" variant="secondary" onPress={() => setStep(1)} />
+        </DevCard>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 14, paddingBottom: 32 },
+  cardTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text, marginBottom: 12 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+    marginRight: 6,
+  },
+  chipActive: { backgroundColor: Palette.primary, borderColor: Palette.primary },
+  chipText: { fontSize: Typography.fontSize.xs, fontWeight: '700', color: Palette.text },
+  chipTextActive: { color: Palette.onPrimary },
+  mapRow: { marginBottom: 12 },
+  mapTarget: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.text, marginBottom: 6 },
+  navBtns: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
+  summaryText: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.primary, marginBottom: 10 },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.divider,
+  },
+  previewNum: { fontSize: Typography.fontSize.xs, fontWeight: '700', color: Palette.textMuted },
+  previewVal: { flex: 1, fontSize: Typography.fontSize.xs, color: Palette.text },
+  progressTrack: {
+    height: 10,
+    backgroundColor: Palette.border,
+    borderRadius: Radius.pill,
+    overflow: 'hidden',
+    marginBottom: 10,
+  },
+  progressFill: { height: '100%', backgroundColor: Palette.primary },
+  meta: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, marginBottom: 10 },
+});

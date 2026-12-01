@@ -10,6 +10,7 @@ import {
   saveCustomerWorkspace,
   subscribeCustomerWorkspace,
 } from '../services/supabaseService';
+import { getGlobalMaintenanceMessage, isGlobalMaintenanceActive } from './AppRuntimeContext';
 import type {
   CustomerNotice,
   CustomerProfile,
@@ -114,6 +115,10 @@ export function CustomerDataProvider({
 
   const persistData = useCallback(
     async (next: CustomerWorkspaceData) => {
+      if (isGlobalMaintenanceActive()) {
+        setSyncError(getGlobalMaintenanceMessage());
+        return;
+      }
       try {
         await AsyncStorage.setItem(getStorageKey(uid), JSON.stringify(next));
       } catch {

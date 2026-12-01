@@ -177,7 +177,34 @@ export interface StaffMember {
   notes?: string;
 }
 
-export type UserRole = 'owner' | 'customer' | 'admin';
+export type UserRole =
+  | 'owner'
+  | 'customer'
+  | 'admin'
+  | 'platform_admin'
+  | 'tenant_admin'
+  | 'tenant_operator'
+  | 'support'
+  | 'billing';
+
+export type DevPortalRole =
+  | 'platform_admin'
+  | 'tenant_admin'
+  | 'tenant_operator'
+  | 'support'
+  | 'billing';
+
+export const DEV_PORTAL_ROLES: readonly DevPortalRole[] = [
+  'platform_admin',
+  'tenant_admin',
+  'tenant_operator',
+  'support',
+  'billing',
+] as const;
+
+export function isDevPortalRole(role?: string | null): role is DevPortalRole {
+  return Boolean(role && (DEV_PORTAL_ROLES as readonly string[]).includes(role));
+}
 
 export function normalizeUserRole(role?: string | null): 'owner' | 'customer' {
   if (!role) return 'owner';

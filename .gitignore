@@ -42,5 +42,6 @@ yarn-error.*
 /ios
 /android
 
-# local dev/stress tooling (not committed)
-scripts/
+# local dev/stress tooling (not committed, except tracked seed templates)
+scripts/*
+!scripts/seed/

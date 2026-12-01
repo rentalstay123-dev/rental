@@ -28,6 +28,7 @@ import {
   upsertStaffMember,
   upsertTransaction,
 } from '../services/supabaseService';
+import { getGlobalMaintenanceMessage, isGlobalMaintenanceActive } from './AppRuntimeContext';
 import type {
   NotificationItem,
   OwnerProfile,
@@ -272,6 +273,10 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
 
   const persistSafe = useCallback(
     async (action: () => Promise<void>) => {
+      if (isGlobalMaintenanceActive()) {
+        setSyncError(getGlobalMaintenanceMessage());
+        return;
+      }
       if (uid.startsWith('local-')) return;
       try {
         await action();

@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Modal,
   TouchableWithoutFeedback,
+  Pressable,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -29,9 +30,18 @@ import { Palette, Radius, Typography } from '../constants/theme';
 interface LoginScreenProps {
   onAuthHoldChange?: (holding: boolean) => void;
   onLoginSuccess?: (user: { uid: string; email: string; displayName?: string; role: UserRole }) => void;
+  devPortalUnlocked?: boolean;
+  onDevPortalUnlock?: () => void;
+  onOpenDevLogin?: () => void;
 }
 
-export default function LoginScreen({ onAuthHoldChange, onLoginSuccess }: LoginScreenProps) {
+export default function LoginScreen({
+  onAuthHoldChange,
+  onLoginSuccess,
+  devPortalUnlocked = false,
+  onDevPortalUnlock,
+  onOpenDevLogin,
+}: LoginScreenProps) {
   const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('');
@@ -268,9 +278,11 @@ export default function LoginScreen({ onAuthHoldChange, onLoginSuccess }: LoginS
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Logo & Brand Header */}
+          {/* Logo & Brand Header (10s long-press unlocks Developer Login) */}
           <View style={styles.headerSection}>
-            <LuvoraLogo size={120} />
+            <Pressable delayLongPress={10000} onLongPress={onDevPortalUnlock}>
+              <LuvoraLogo size={120} />
+            </Pressable>
           </View>
 
           {/* Form Card */}
@@ -415,6 +427,19 @@ export default function LoginScreen({ onAuthHoldChange, onLoginSuccess }: LoginS
               </TouchableOpacity>
             </View>
           </View>
+
+          {devPortalUnlocked && onOpenDevLogin ? (
+            <TouchableOpacity
+              style={styles.devPortalEntry}
+              onPress={onOpenDevLogin}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Developer Login"
+            >
+              <Feather name="shield" size={13} color={Palette.primary} />
+              <Text style={styles.devPortalEntryText}>Developer Login</Text>
+            </TouchableOpacity>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -867,5 +892,24 @@ const styles = StyleSheet.create({
     color: Palette.surface,
     fontSize: Typography.fontSize.md,
     fontWeight: '700',
+  },
+  devPortalEntry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 22,
+    alignSelf: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.tint,
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  devPortalEntryText: {
+    fontSize: Typography.fontSize.xs,
+    fontWeight: '700',
+    color: Palette.primary,
   },
 });

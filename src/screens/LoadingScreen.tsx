@@ -4,6 +4,7 @@ import {
   View,
   Animated,
   Easing,
+  Pressable,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import LuvoraLogo from '../components/LuvoraLogo';
@@ -12,9 +13,14 @@ import { Palette, Radius, Typography } from '../constants/theme';
 interface LoadingScreenProps {
   onFinish?: () => void;
   duration?: number;
+  onDevPortalUnlock?: () => void;
 }
 
-export default function LoadingScreen({ onFinish, duration = 900 }: LoadingScreenProps) {
+export default function LoadingScreen({
+  onFinish,
+  duration = 900,
+  onDevPortalUnlock,
+}: LoadingScreenProps) {
   // Animation values
   const [logoOpacity] = useState(() => new Animated.Value(0));
   const [logoScale] = useState(() => new Animated.Value(0.92));
@@ -89,8 +95,10 @@ export default function LoadingScreen({ onFinish, duration = 900 }: LoadingScree
           },
         ]}
       >
-        {/* Luvora House Emblem & Wordmark */}
-        <LuvoraLogo size={140} />
+        {/* Luvora House Emblem & Wordmark (10s long-press unlocks Developer Login) */}
+        <Pressable delayLongPress={10000} onLongPress={onDevPortalUnlock}>
+          <LuvoraLogo size={140} />
+        </Pressable>
 
         {/* Progress Bar Container */}
         <View style={styles.progressBarTrack}>

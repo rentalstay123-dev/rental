@@ -1,15 +1,36 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { supabase, getSupabaseAuthErrorMessage } from './src/config/supabase';
 import { fetchUserRole, purgeLegacyMockStorage } from './src/services/supabaseService';
+import {
+  APP_VERSION,
+  clearDevSession,
+  DEV_INACTIVITY_TIMEOUT_MS,
+  fetchAppRuntimeConfig,
+  isDevPortalUnlocked,
+  loadDevSession,
+  lockDevPortal,
+  touchDevActivity,
+  unlockDevPortal,
+} from './src/services/devPortalService';
+import {
+  AppRuntimeProvider,
+  setGlobalMaintenanceState,
+} from './src/context/AppRuntimeContext';
 import type { UserRole } from './src/types/appData';
+import type { AppRuntimeConfig, DevSession } from './src/types/devPortal';
 import LoadingScreen from './src/screens/LoadingScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import OwnerDashboard from './src/screens/OwnerDashboard';
 import CustomerDashboard from './src/screens/CustomerDashboard';
+import MaintenanceScreen from './src/screens/MaintenanceScreen';
+import ForceUpdateScreen from './src/screens/ForceUpdateScreen';
+import UpdateAvailableBanner from './src/components/UpdateAvailableBanner';
+import DevLoginScreen from './src/screens/dev/DevLoginScreen';
+import DevPortalNavigator from './src/screens/dev/DevPortalNavigator';
 
 interface AuthenticatedUser {
   uid: string;
@@ -24,12 +45,67 @@ export default function App() {
   const [isSplashDone, setIsSplashDone] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const [devPortalUnlocked, setDevPortalUnlocked] = useState(false);
+  const [showDevLogin, setShowDevLogin] = useState(false);
+  const [devSession, setDevSession] = useState<DevSession | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig>({
+    tenantId: null,
+    tenantSlug: null,
+    maintenanceMode: false,
+    maintenanceMessage: null,
+    maintenanceUntil: null,
+    minVersion: APP_VERSION,
+    latestVersion: APP_VERSION,
+    forceUpdate: false,
+    updateAvailable: false,
+    updateUrl: null,
+  });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+
   const explicitRoleRef = useRef<{ uid: string; role: UserRole } | null>(null);
   const authHoldRef = useRef(false);
+  const lastActivityTouchRef = useRef(0);
+
+  const refreshRuntimeConfig = useCallback(async () => {
+    const cfg = await fetchAppRuntimeConfig();
+    setRuntimeConfig(cfg);
+    setGlobalMaintenanceState(cfg.maintenanceMode, cfg.maintenanceMessage);
+  }, []);
 
   useEffect(() => {
     void purgeLegacyMockStorage();
-  }, []);
+    void isDevPortalUnlocked().then((unlocked) => {
+      if (unlocked) setDevPortalUnlocked(true);
+    });
+    void loadDevSession().then((session) => {
+      if (session) {
+        setDevSession(session);
+        setDevPortalUnlocked(true);
+      }
+    });
+    void refreshRuntimeConfig();
+  }, [refreshRuntimeConfig]);
+
+  // Auto-lock dev portal & dev mode after 30 min inactivity
+  useEffect(() => {
+    if (!devPortalUnlocked && !devSession) return;
+    const interval = setInterval(() => {
+      void isDevPortalUnlocked().then(async (stillUnlocked) => {
+        if (!stillUnlocked) {
+          setDevPortalUnlocked(false);
+          setShowDevLogin(false);
+          setDevSession(null);
+          await lockDevPortal();
+        } else if (devSession) {
+          const valid = await loadDevSession();
+          if (!valid) {
+            setDevSession(null);
+          }
+        }
+      });
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [devPortalUnlocked, devSession]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -92,6 +168,7 @@ export default function App() {
             role: finalRole,
           });
           setIsAuthReady(true);
+          void refreshRuntimeConfig();
         };
 
         void resolveUserRole();
@@ -102,12 +179,37 @@ export default function App() {
       isCancelled = true;
       authListener?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [refreshRuntimeConfig]);
 
   useEffect(() => {
     const splashTimer = setTimeout(() => setIsSplashDone(true), SPLASH_MIN_MS);
     return () => clearTimeout(splashTimer);
   }, []);
+
+  const handleDevPortalUnlock = useCallback(() => {
+    void unlockDevPortal().then(() => {
+      setDevPortalUnlocked(true);
+      Alert.alert(
+        'Developer Mode Unlocked',
+        'Developer Login is now available at the bottom of the sign-in screen for 30 minutes.'
+      );
+    });
+  }, []);
+
+  const handleDevActivity = useCallback(() => {
+    const now = Date.now();
+    if (now - lastActivityTouchRef.current > 15_000) {
+      lastActivityTouchRef.current = now;
+      void touchDevActivity();
+    }
+  }, []);
+
+  const handleExitDevMode = useCallback(async () => {
+    await clearDevSession();
+    setDevSession(null);
+    setShowDevLogin(false);
+    await refreshRuntimeConfig();
+  }, [refreshRuntimeConfig]);
 
   const handleLogout = useCallback(async () => {
     try {
@@ -123,52 +225,137 @@ export default function App() {
     }
   }, []);
 
+  const runtimeContextValue = useMemo(
+    () => ({
+      isMaintenanceMode: runtimeConfig.maintenanceMode,
+      maintenanceMessage: runtimeConfig.maintenanceMessage,
+      maintenanceUntil: runtimeConfig.maintenanceUntil,
+      isUpdateAvailable: runtimeConfig.updateAvailable && !updateBannerDismissed,
+      latestVersion: runtimeConfig.latestVersion,
+      updateUrl: runtimeConfig.updateUrl,
+      dismissUpdateBanner: () => setUpdateBannerDismissed(true),
+    }),
+    [runtimeConfig, updateBannerDismissed]
+  );
+
   if (!isSplashDone || !isAuthReady) {
     return (
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        <LoadingScreen />
+        <LoadingScreen onDevPortalUnlock={handleDevPortalUnlock} />
+      </SafeAreaProvider>
+    );
+  }
+
+  // Dev Mode takes precedence so admins can manage maintenance/updates
+  if (devSession) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <DevPortalNavigator
+          session={devSession}
+          onExitDevMode={() => void handleExitDevMode()}
+          onActivity={handleDevActivity}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (showDevLogin) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <DevLoginScreen
+          onBack={() => setShowDevLogin(false)}
+          onSuccess={(session) => {
+            setDevSession(session);
+            setShowDevLogin(false);
+          }}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (runtimeConfig.forceUpdate) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <ForceUpdateScreen
+          minVersion={runtimeConfig.minVersion}
+          latestVersion={runtimeConfig.latestVersion}
+          updateUrl={runtimeConfig.updateUrl}
+          onDevPortalUnlock={handleDevPortalUnlock}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (runtimeConfig.maintenanceMode) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <MaintenanceScreen
+          message={runtimeConfig.maintenanceMessage}
+          until={runtimeConfig.maintenanceUntil}
+          onRetry={() => void refreshRuntimeConfig()}
+          onDevPortalUnlock={handleDevPortalUnlock}
+        />
       </SafeAreaProvider>
     );
   }
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
-      {currentUser ? (
-        currentUser.role === 'customer' ? (
-          <CustomerDashboard
-            key={`customer-${currentUser.uid}`}
-            uid={currentUser.uid}
-            userEmail={currentUser.email}
-            userName={currentUser.displayName}
-            onLogout={handleLogout}
+      <AppRuntimeProvider value={runtimeContextValue}>
+        <StatusBar style="dark" />
+        {runtimeConfig.updateAvailable && !updateBannerDismissed ? (
+          <UpdateAvailableBanner
+            latestVersion={runtimeConfig.latestVersion}
+            updateUrl={runtimeConfig.updateUrl}
+            onDismiss={() => setUpdateBannerDismissed(true)}
           />
+        ) : null}
+        {currentUser ? (
+          currentUser.role === 'customer' ? (
+            <CustomerDashboard
+              key={`customer-${currentUser.uid}`}
+              uid={currentUser.uid}
+              userEmail={currentUser.email}
+              userName={currentUser.displayName}
+              onLogout={handleLogout}
+            />
+          ) : (
+            <OwnerDashboard
+              key={`owner-${currentUser.uid}`}
+              uid={currentUser.uid}
+              userEmail={currentUser.email}
+              userName={currentUser.displayName}
+              onLogout={handleLogout}
+            />
+          )
         ) : (
-          <OwnerDashboard
-            key={`owner-${currentUser.uid}`}
-            uid={currentUser.uid}
-            userEmail={currentUser.email}
-            userName={currentUser.displayName}
-            onLogout={handleLogout}
+          <LoginScreen
+            onAuthHoldChange={(holding) => {
+              authHoldRef.current = holding;
+            }}
+            onLoginSuccess={(user) => {
+              explicitRoleRef.current = { uid: user.uid, role: user.role };
+              setCurrentUser({
+                uid: user.uid,
+                email: user.email,
+                displayName: user.displayName,
+                role: user.role,
+              });
+            }}
+            devPortalUnlocked={devPortalUnlocked}
+            onDevPortalUnlock={handleDevPortalUnlock}
+            onOpenDevLogin={() => {
+              void touchDevActivity();
+              setShowDevLogin(true);
+            }}
           />
-        )
-      ) : (
-        <LoginScreen
-          onAuthHoldChange={(holding) => {
-            authHoldRef.current = holding;
-          }}
-          onLoginSuccess={(user) => {
-            explicitRoleRef.current = { uid: user.uid, role: user.role };
-            setCurrentUser({
-              uid: user.uid,
-              email: user.email,
-              displayName: user.displayName,
-              role: user.role,
-            });
-          }}
-        />
-      )}
+        )}
+      </AppRuntimeProvider>
     </SafeAreaProvider>
   );
 }

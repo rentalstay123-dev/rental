@@ -1,0 +1,5 @@
+roomNumber,wing,type,monthlyRent,depositAmount,status
+Room 101,Floor 1,1 BHK,12000,25000,Occupied
+Room 102,Floor 1,2 BHK,18000,36000,Vacant
+Room 201,Floor 2,1 BHK,12500,25000,Rent due
+Room 202,Floor 2,Studio / 1 RK,9500,18000,Vacant

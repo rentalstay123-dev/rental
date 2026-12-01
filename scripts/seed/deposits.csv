@@ -1,0 +1,3 @@
+roomNumber,numericAmount,numericDeducted,paymentMode,status,dateReceived
+Room 101,25000,0,UPI,Held,2026-11-01
+Room 201,25000,0,Bank Transfer,Held,2026-11-05

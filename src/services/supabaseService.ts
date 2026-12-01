@@ -190,7 +190,12 @@ export async function purgeLegacyMockStorage(): Promise<void> {
       const isCurrentVersion =
         key.startsWith(`@luvora_ws_${CURRENT_CACHE_VERSION}_`) ||
         key.startsWith(`@luvora_cws_${CURRENT_CACHE_VERSION}_`) ||
-        key.startsWith('@luvora_role_');
+        key.startsWith('@luvora_role_') ||
+        key === '@luvora_dev_unlocked' ||
+        key === '@luvora_dev_session' ||
+        key === '@luvora_dev_last_activity' ||
+        key === '@luvora_tenant_slug' ||
+        key === '@luvora_impersonation';
 
       if (!isCurrentVersion) {
         toRemove.push(key);
@@ -807,8 +812,19 @@ export async function clearWorkspaceRecords(uid: string): Promise<void> {
   );
 }
 
+const ALL_KNOWN_ROLES: readonly string[] = [
+  'owner',
+  'customer',
+  'admin',
+  'platform_admin',
+  'tenant_admin',
+  'tenant_operator',
+  'support',
+  'billing',
+];
+
 export async function saveUserRole(uid: string, role: UserRole): Promise<void> {
-  const normalizedRole: 'owner' | 'customer' = role === 'admin' ? 'owner' : role;
+  const normalizedRole: UserRole = role === 'admin' ? 'owner' : role;
   await AsyncStorage.setItem(`@luvora_role_${uid}`, normalizedRole);
 }
 
@@ -820,7 +836,7 @@ export async function fetchUserRole(uid: string): Promise<UserRole | null> {
       .eq('user_id', uid)
       .maybeSingle();
 
-    if (!error && data?.role && ['owner', 'customer', 'admin'].includes(data.role)) {
+    if (!error && data?.role && ALL_KNOWN_ROLES.includes(data.role)) {
       const parsedRole: UserRole = data.role === 'admin' ? 'owner' : (data.role as UserRole);
       await saveUserRole(uid, parsedRole);
       return parsedRole;
@@ -831,7 +847,7 @@ export async function fetchUserRole(uid: string): Promise<UserRole | null> {
 
   try {
     const cached = await AsyncStorage.getItem(`@luvora_role_${uid}`);
-    if (cached === 'customer' || cached === 'owner' || cached === 'admin') {
+    if (cached && ALL_KNOWN_ROLES.includes(cached)) {
       return cached === 'admin' ? 'owner' : (cached as UserRole);
     }
   } catch {
