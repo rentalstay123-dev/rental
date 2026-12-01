@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import LuvoraLogo from '../../components/LuvoraLogo';
 import { getSupabaseAuthErrorMessage, supabase } from '../../config/supabase';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
@@ -38,6 +39,8 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
   const [mfaCode, setMfaCode] = useState('');
   const [pendingSession, setPendingSession] = useState<DevSession | null>(null);
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const [isEmailFocused, setIsEmailFocused] = useState(false);
+  const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -107,7 +110,6 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
         mfaVerified: false,
       };
 
-      // Enforce MFA if user has a verified TOTP factor enrolled
       try {
         const { data: factors } = await supabase.auth.mfa.listFactors();
         const verifiedTotp = factors?.totp?.find((f) => f.status === 'verified');
@@ -149,103 +151,157 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+        style={styles.keyboardContainer}
       >
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-          <TouchableOpacity style={styles.backRow} onPress={onBack} activeOpacity={0.7}>
-            <Feather name="chevron-left" size={18} color={Palette.primary} />
-            <Text style={styles.backText}>Back to standard login</Text>
-          </TouchableOpacity>
+          <View style={styles.headerSection}>
+            <LuvoraLogo size={120} />
+          </View>
 
-          <View style={styles.card}>
-            <View style={styles.shieldBadge}>
-              <Feather name="shield" size={22} color={Palette.primary} />
-            </View>
-            <Text style={styles.title}>Developer Portal</Text>
-            <Text style={styles.subtitle}>
-              Restricted access for platform admins, tenant admins, operators, support, and billing.
-            </Text>
+          <View style={styles.cardContainer}>
+            <Text style={styles.welcomeTitle}>Developer Portal</Text>
+            <Text style={styles.welcomeSubtitle}>Sign in with your elevated Luvora credentials</Text>
 
             {errorMsg ? (
-              <View style={styles.errorBox}>
-                <Feather name="alert-circle" size={15} color={Palette.status.overdue.text} />
-                <Text style={styles.errorText}>{errorMsg}</Text>
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{errorMsg}</Text>
               </View>
             ) : null}
 
             {mfaFactorId ? (
               <>
-                <Text style={styles.label}>Authenticator TOTP Code</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="6-digit code"
-                  placeholderTextColor={Palette.textMuted}
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  value={mfaCode}
-                  onChangeText={setMfaCode}
-                />
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Authenticator TOTP Code</Text>
+                  <View style={styles.inputContainer}>
+                    <Feather name="shield" size={Typography.iconSize.base} color={Palette.primary} style={styles.leftIcon} />
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="6-digit code"
+                      placeholderTextColor={Palette.textMuted}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      value={mfaCode}
+                      onChangeText={setMfaCode}
+                    />
+                  </View>
+                </View>
+
                 <TouchableOpacity
-                  style={styles.primaryBtn}
+                  style={[styles.signInButton, loading && styles.signInButtonDisabled]}
                   onPress={handleVerifyMfa}
                   disabled={loading}
-                  activeOpacity={0.85}
+                  activeOpacity={0.88}
                 >
                   {loading ? (
-                    <ActivityIndicator color={Palette.onPrimary} size="small" />
+                    <ActivityIndicator color={Palette.surface} size="small" />
                   ) : (
-                    <Text style={styles.primaryBtnText}>Verify MFA & Enter Portal</Text>
+                    <Text style={styles.signInButtonText}>Verify MFA & Sign in</Text>
                   )}
                 </TouchableOpacity>
               </>
             ) : (
               <>
-                <Text style={styles.label}>Developer Email</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="admin@luvora.dev"
-                  placeholderTextColor={Palette.textMuted}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={email}
-                  onChangeText={setEmail}
-                />
-
-                <Text style={styles.label}>Password</Text>
-                <View style={styles.passwordWrap}>
-                  <TextInput
-                    style={styles.passwordInput}
-                    placeholder="Enter developer password"
-                    placeholderTextColor={Palette.textMuted}
-                    secureTextEntry={!isPasswordVisible}
-                    autoCapitalize="none"
-                    value={password}
-                    onChangeText={setPassword}
-                  />
-                  <TouchableOpacity onPress={() => setIsPasswordVisible((v) => !v)}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Email address</Text>
+                  <View
+                    style={[
+                      styles.inputContainer,
+                      isEmailFocused && styles.inputContainerFocused,
+                    ]}
+                  >
                     <Feather
-                      name={isPasswordVisible ? 'eye-off' : 'eye'}
-                      size={18}
+                      name="mail"
+                      size={Typography.iconSize.base}
                       color={Palette.primary}
+                      style={styles.leftIcon}
                     />
-                  </TouchableOpacity>
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="Enter your developer email"
+                      placeholderTextColor={Palette.textMuted}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={email}
+                      onChangeText={(value) => {
+                        setEmail(value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      onFocus={() => setIsEmailFocused(true)}
+                      onBlur={() => setIsEmailFocused(false)}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.passwordGroup}>
+                  <Text style={styles.inputLabel}>Password</Text>
+                  <View
+                    style={[
+                      styles.inputContainer,
+                      isPasswordFocused && styles.inputContainerFocused,
+                    ]}
+                  >
+                    <Feather
+                      name="lock"
+                      size={Typography.iconSize.base}
+                      color={Palette.primary}
+                      style={styles.leftIcon}
+                    />
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="Enter your password"
+                      placeholderTextColor={Palette.textMuted}
+                      secureTextEntry={!isPasswordVisible}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={password}
+                      onChangeText={(value) => {
+                        setPassword(value);
+                        if (errorMsg) setErrorMsg(null);
+                      }}
+                      onFocus={() => setIsPasswordFocused(true)}
+                      onBlur={() => setIsPasswordFocused(false)}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setIsPasswordVisible(!isPasswordVisible)}
+                      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                      activeOpacity={0.7}
+                    >
+                      <Feather
+                        name={isPasswordVisible ? 'eye-off' : 'eye'}
+                        size={Typography.iconSize.base}
+                        color={Palette.primary}
+                      />
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 <TouchableOpacity
-                  style={styles.primaryBtn}
+                  style={[styles.signInButton, loading && styles.signInButtonDisabled]}
                   onPress={handleDevSignIn}
                   disabled={loading}
-                  activeOpacity={0.85}
+                  activeOpacity={0.88}
                 >
                   {loading ? (
-                    <ActivityIndicator color={Palette.onPrimary} size="small" />
+                    <ActivityIndicator color={Palette.surface} size="small" />
                   ) : (
-                    <Text style={styles.primaryBtnText}>Authenticate to Portal</Text>
+                    <View style={styles.signInButtonContent}>
+                      <Text style={styles.signInButtonText}>Sign in</Text>
+                      <Feather
+                        name="arrow-right"
+                        size={Typography.iconSize.base}
+                        color={Palette.surface}
+                        style={styles.signInButtonArrow}
+                      />
+                    </View>
                   )}
                 </TouchableOpacity>
               </>
             )}
+
+            <TouchableOpacity style={styles.backRow} onPress={onBack} activeOpacity={0.7}>
+              <Text style={styles.backText}>Return to standard login</Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -254,31 +310,16 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Palette.background,
-  },
+  container: { flex: 1, backgroundColor: Palette.background },
+  keyboardContainer: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 22,
     paddingVertical: 24,
   },
-  backRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    width: '100%',
-    maxWidth: 440,
-    marginBottom: 14,
-    gap: 6,
-  },
-  backText: {
-    fontSize: Typography.fontSize.sm,
-    fontWeight: '700',
-    color: Palette.primary,
-  },
-  card: {
+  headerSection: { alignItems: 'center', marginBottom: 20 },
+  cardContainer: {
     width: '100%',
     maxWidth: 440,
     alignSelf: 'center',
@@ -286,90 +327,83 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: 24,
+    paddingHorizontal: 22,
+    paddingVertical: 26,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 3,
+    elevation: 1,
   },
-  shieldBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: Radius.pill,
-    backgroundColor: Palette.iconBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    marginBottom: 12,
-  },
-  title: {
+  welcomeTitle: {
     fontSize: Typography.fontSize.xxl,
     fontWeight: '800',
     color: Palette.text,
     textAlign: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
+    letterSpacing: -0.3,
   },
-  subtitle: {
+  welcomeSubtitle: {
     fontSize: Typography.fontSize.sm,
-    color: Palette.textMuted,
+    color: Palette.textSecondary,
     textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: Typography.lineHeight.sm,
+    marginBottom: 24,
   },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  errorBanner: {
     backgroundColor: Palette.status.overdue.bg,
     borderRadius: Radius.sm,
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     marginBottom: 14,
   },
-  errorText: {
-    flex: 1,
+  errorBannerText: {
     color: Palette.status.overdue.text,
-    fontSize: Typography.fontSize.sm,
+    fontSize: Typography.fontSize.xs,
     fontWeight: '600',
+    lineHeight: 18,
   },
-  label: {
+  inputGroup: { marginBottom: 16 },
+  passwordGroup: { marginBottom: 20 },
+  inputLabel: {
     fontSize: Typography.fontSize.sm,
     fontWeight: '600',
     color: Palette.text,
     marginBottom: 6,
   },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radius.sm,
-    paddingHorizontal: 14,
-    fontSize: Typography.fontSize.base,
-    color: Palette.text,
-    backgroundColor: Palette.background,
-    marginBottom: 14,
-  },
-  passwordWrap: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radius.sm,
-    paddingHorizontal: 14,
+  inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Palette.background,
-    marginBottom: 18,
+    height: 50,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.sm,
+    backgroundColor: Palette.surface,
+    paddingHorizontal: 14,
   },
-  passwordInput: {
+  inputContainerFocused: { borderColor: Palette.primary },
+  leftIcon: { marginRight: 10 },
+  textInput: {
     flex: 1,
     fontSize: Typography.fontSize.base,
     color: Palette.text,
+    paddingVertical: 0,
   },
-  primaryBtn: {
-    height: 48,
+  signInButton: {
+    height: 50,
     backgroundColor: Palette.primary,
     borderRadius: Radius.sm,
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  primaryBtnText: {
-    color: Palette.onPrimary,
+  signInButtonDisabled: { opacity: 0.75 },
+  signInButtonContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  signInButtonText: {
+    color: Palette.surface,
     fontSize: Typography.fontSize.md,
     fontWeight: '700',
+    marginRight: 8,
   },
+  signInButtonArrow: { marginTop: 1 },
+  backRow: { marginTop: 20, alignItems: 'center' },
+  backText: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.primary },
 });

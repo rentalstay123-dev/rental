@@ -1,7 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import DevDrawer from '../../components/DevDrawer';
+import { ReportsBarIcon, RoomsBedIcon } from '../../components/CustomIcons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   getTenantById,
@@ -60,6 +71,23 @@ export default function DevPortalNavigator({
   const [stack, setStack] = useState<NavEntry[]>([{ page: 'Dashboard', params: {} }]);
   const [activeTenant, setActiveTenant] = useState<Tenant | null>(null);
   const [impersonation, setImpersonation] = useState<ActiveImpersonation | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setIsKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setIsKeyboardVisible(false)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (session.tenantId && !activeTenant) {
@@ -71,7 +99,6 @@ export default function DevPortalNavigator({
     }
   }, [session.tenantId, activeTenant]);
 
-  // Auto-expire short-lived impersonation sessions
   useEffect(() => {
     if (!impersonation) return;
     const msLeft = Math.max(0, new Date(impersonation.session.expires_at).getTime() - Date.now());
@@ -84,14 +111,25 @@ export default function DevPortalNavigator({
 
   const currentEntry = stack[stack.length - 1];
 
-  const navigate = useCallback((page: DevPortalPage, params: Record<string, unknown> = {}) => {
-    onActivity?.();
-    setStack((prev) => [...prev, { page, params }]);
-  }, [onActivity]);
+  const navigate = useCallback(
+    (page: DevPortalPage, params: Record<string, unknown> = {}) => {
+      onActivity?.();
+      setStack((prev) => [...prev, { page, params }]);
+    },
+    [onActivity]
+  );
+
+  const navigateRootTab = useCallback(
+    (page: DevPortalPage) => {
+      onActivity?.();
+      setStack([{ page, params: {} }]);
+    },
+    [onActivity]
+  );
 
   const goBack = useCallback(() => {
     onActivity?.();
-    setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : [{ page: 'Dashboard', params: {} }]));
   }, [onActivity]);
 
   const role = session.role;
@@ -102,6 +140,31 @@ export default function DevPortalNavigator({
   const canViewBilling =
     role === 'platform_admin' || role === 'tenant_admin' || role === 'billing';
   const isReadOnlyRole = role === 'support' || role === 'billing';
+
+  const footerTabs: {
+    page: DevPortalPage;
+    label: string;
+    icon: keyof typeof Feather.glyphMap;
+  }[] = useMemo(() => {
+    if (role === 'billing') {
+      return [
+        { page: 'Dashboard', label: 'Home', icon: 'home' },
+        { page: 'UsageDashboard', label: 'Usage', icon: 'pie-chart' },
+        { page: 'Reports', label: 'Reports', icon: 'bar-chart-2' },
+        { page: 'ExportWizard', label: 'Exports', icon: 'download' },
+        { page: 'AuditLog', label: 'Audit', icon: 'activity' },
+      ];
+    }
+    return [
+      { page: 'Dashboard', label: 'Home', icon: 'home' },
+      isPlatformAdmin
+        ? { page: 'TenantList', label: 'Tenants', icon: 'layers' }
+        : { page: 'RoomList', label: 'Rooms', icon: 'grid' },
+      { page: 'MemberList', label: 'Members', icon: 'users' },
+      { page: 'DataBrowser', label: 'Data', icon: 'database' },
+      { page: 'Reports', label: 'Reports', icon: 'bar-chart-2' },
+    ];
+  }, [isPlatformAdmin, role]);
 
   const contextValue = useMemo(
     () => ({
@@ -201,7 +264,7 @@ export default function DevPortalNavigator({
       setImpersonation(null);
     };
     return (
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
         <View style={styles.impBanner}>
           <Text style={styles.impText} numberOfLines={1}>
             Impersonating {impersonation.targetUserId} ({impersonation.targetRole})
@@ -221,59 +284,188 @@ export default function DevPortalNavigator({
 
   return (
     <DevPortalProvider value={contextValue}>
-      <View
-        style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
-        onTouchStart={onActivity}
-      >
-        <View style={styles.topBar}>
+      <View style={styles.screen} onTouchStart={onActivity}>
+        <StatusBar style="light" />
+
+        {/* Global Top Header matching OwnerDashboard */}
+        <View style={[styles.topHeader, { paddingTop: Math.max(insets.top, 12) }]}>
           <TouchableOpacity
-            style={styles.topBarLeft}
-            onPress={() => setStack([{ page: 'Dashboard', params: {} }])}
+            onPress={() => setIsDrawerOpen(true)}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={styles.headerIconButton}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Open developer menu"
           >
-            <Feather name="shield" size={16} color={Palette.onPrimary} />
-            <View>
-              <Text style={styles.topBarTitle}>Luvora Dev Portal</Text>
-              <Text style={styles.topBarSub}>
-                {session.role} {activeTenant ? `· ${activeTenant.slug}` : ''}
-              </Text>
-            </View>
+            <Feather name="menu" size={Typography.iconSize.header} color={Palette.onPrimary} />
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.exitBtn} onPress={onExitDevMode}>
-            <Feather name="log-out" size={12} color={Palette.primary} />
-            <Text style={styles.exitBtnText}>Exit Dev Mode</Text>
+          <TouchableOpacity
+            style={styles.headerBrandContainer}
+            activeOpacity={0.8}
+            onPress={() => navigateRootTab('Dashboard')}
+          >
+            <Text style={styles.headerLogoText}>Luvora</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={styles.headerIconButton}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Developer Logs and Notifications"
+            onPress={() => navigate('LogViewer')}
+          >
+            <Feather name="bell" size={Typography.iconSize.header} color={Palette.onPrimary} />
           </TouchableOpacity>
         </View>
 
-        <View style={{ flex: 1 }}>{renderScreen()}</View>
+        <KeyboardAvoidingView
+          style={styles.contentContainer}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          {renderScreen()}
+        </KeyboardAvoidingView>
+
+        {/* Floating Bottom 5-Tab Pill Bar matching OwnerDashboard */}
+        {!isKeyboardVisible && (
+          <View style={[styles.floatingNavWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+            <View style={styles.floatingNavBar} accessibilityRole="tablist">
+              {footerTabs.map((tab) => {
+                const isActive = currentEntry.page === tab.page;
+                return (
+                  <TouchableOpacity
+                    key={tab.page}
+                    style={[styles.navTab, isActive && styles.navTabActive]}
+                    onPress={() => navigateRootTab(tab.page)}
+                    activeOpacity={0.85}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: isActive }}
+                  >
+                    {tab.page === 'RoomList' ? (
+                      <RoomsBedIcon
+                        size={21}
+                        color={isActive ? Palette.surface : Palette.textSecondary}
+                      />
+                    ) : tab.page === 'Reports' ? (
+                      <ReportsBarIcon
+                        size={Typography.iconSize.footer}
+                        color={isActive ? Palette.surface : Palette.textSecondary}
+                      />
+                    ) : (
+                      <Feather
+                        name={tab.icon}
+                        size={Typography.iconSize.footer}
+                        color={isActive ? Palette.surface : Palette.textSecondary}
+                      />
+                    )}
+                    <Text
+                      style={[
+                        styles.navLabel,
+                        isActive ? styles.navLabelActive : styles.navLabelInactive,
+                      ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        <DevDrawer
+          visible={isDrawerOpen}
+          role={session.role}
+          userEmail={session.email}
+          tenantName={activeTenant?.name}
+          onClose={() => setIsDrawerOpen(false)}
+          onSelectPage={(page) => navigate(page)}
+          onExitDevMode={onExitDevMode}
+        />
       </View>
     </DevPortalProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Palette.background },
-  topBar: {
+  screen: {
+    flex: 1,
+    backgroundColor: Palette.background,
+  },
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingBottom: 12,
     backgroundColor: Palette.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
   },
-  topBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  topBarTitle: { color: Palette.onPrimary, fontWeight: '800', fontSize: Typography.fontSize.base },
-  topBarSub: { color: Palette.iconBg, fontSize: Typography.fontSize.xs },
-  exitBtn: {
+  headerIconButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerBrandContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: Palette.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
   },
-  exitBtnText: { color: Palette.primary, fontSize: Typography.fontSize.xs, fontWeight: '700' },
+  headerLogoText: {
+    fontSize: Typography.fontSize.xxl,
+    fontWeight: '800',
+    color: Palette.onPrimary,
+    letterSpacing: 0.5,
+  },
+  contentContainer: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: Palette.background,
+  },
+  floatingNavWrapper: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    backgroundColor: Palette.background,
+    alignItems: 'center',
+  },
+  floatingNavBar: {
+    width: '100%',
+    maxWidth: 540,
+    flexDirection: 'row',
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.pill,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  navTab: {
+    flex: 1,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.pill,
+    paddingHorizontal: 2,
+  },
+  navTabActive: {
+    backgroundColor: Palette.primary,
+  },
+  navLabel: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  navLabelActive: {
+    color: Palette.surface,
+    fontWeight: '700',
+  },
+  navLabelInactive: {
+    color: Palette.textSecondary,
+    fontWeight: '600',
+  },
   impBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -281,7 +473,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.status.pending.bg,
     borderBottomWidth: 1,
     borderBottomColor: Palette.status.pending.text,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     gap: 8,
   },
@@ -297,5 +489,9 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  impBtnText: { color: Palette.onPrimary, fontSize: Typography.fontSize.xs, fontWeight: '700' },
+  impBtnText: {
+    color: Palette.onPrimary,
+    fontSize: Typography.fontSize.xs,
+    fontWeight: '700',
+  },
 });

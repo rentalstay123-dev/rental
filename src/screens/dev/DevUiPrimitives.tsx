@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 16,
     gap: 10,
   },
   headerLeft: {
@@ -287,9 +287,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: Typography.fontSize.xl,
+    fontSize: Typography.fontSize.xxl,
     fontWeight: '800',
     color: Palette.text,
+    letterSpacing: -0.3,
   },
   headerSub: {
     fontSize: Typography.fontSize.sm,
@@ -298,10 +299,10 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.md,
+    borderRadius: Radius.sm,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: 14,
+    padding: 16,
     marginBottom: 12,
   },
   badge: {
