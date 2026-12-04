@@ -1,15 +1,18 @@
 {
   "expo": {
     "name": "Luvora",
-    "slug": "Luvora",
+    "slug": "luvora",
+    "scheme": "luvora",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rental7237.luvora"
     },
     "android": {
+      "package": "com.rental7237.luvora",
       "adaptiveIcon": {
         "backgroundColor": "#4B0082",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,6 +28,12 @@
     "plugins": [
       "expo-font",
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "af0b713e-11c7-4640-9720-5a4c8e671e79"
+      }
+    },
+    "owner": "rental7237"
   }
 }

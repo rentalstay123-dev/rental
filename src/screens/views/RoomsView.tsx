@@ -11,12 +11,20 @@ import {
   Image,
   RefreshControl,
   KeyboardAvoidingView,
+  Switch,
+  TouchableWithoutFeedback,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 import Svg, { Circle, G, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import { RoomsBedIcon } from '../../components/CustomIcons';
+import {
+  parseRoomsCsvImport,
+  ParsedRoomsCsvImportResult,
+  ROOMS_CSV_TEMPLATE,
+} from '../../utils/importExport';
 
 const roomsHeroBg = require('../../../assets/rooms-hero-bg.png');
 
@@ -293,19 +301,6 @@ export const matchesRoomType = (roomType?: string, selectedType?: string): boole
   return false;
 };
 
-const SAMPLE_AVATARS = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&q=80',
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&q=80',
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&q=80',
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80',
-];
-
-const SAMPLE_DOCUMENTS = [
-  'Aadhaar_ID_Proof.pdf',
-  'PAN_Verification.pdf',
-  'Passport_Copy.pdf',
-];
-
 export const INITIAL_ROOMS: RoomItem[] = [];
 
 interface BookingMemberDraft {
@@ -313,7 +308,6 @@ interface BookingMemberDraft {
   phone: string;
   documentName: string;
   documentUri: string;
-  imageUri: string;
 }
 
 interface BookingReceipt {
@@ -332,53 +326,47 @@ interface ConfirmDialogState {
   onConfirm: () => void;
 }
 
-interface WebFile {
-  name: string;
-}
-
-interface WebFileInput {
-  type: string;
-  accept: string;
-  files?: { 0?: WebFile; length?: number };
-  onchange: (() => void) | null;
-  click: () => void;
-}
-
-interface WebGlobalEnv {
-  document?: {
-    createElement: (tag: string) => WebFileInput;
-  };
-  URL?: {
-    createObjectURL: (file: unknown) => string;
-  };
-}
-
 const createEmptyMemberDraft = (): BookingMemberDraft => ({
   name: '',
   phone: '',
   documentName: '',
   documentUri: '',
-  imageUri: '',
 });
 
-const pickWebFile = (
-  accept: string,
-  onSelected: (fileName: string, uri: string) => void
-): boolean => {
-  const webEnv = globalThis as unknown as WebGlobalEnv;
-  if (!webEnv.document) return false;
-  const input = webEnv.document.createElement('input');
-  input.type = 'file';
-  input.accept = accept;
-  input.onchange = () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    const uri = webEnv.URL?.createObjectURL ? webEnv.URL.createObjectURL(file) : '';
-    onSelected(file.name, uri);
+const createBookedResident = (
+  draft: BookingMemberDraft
+): { member: RoomMember; joinedDate: string } => {
+  const now = new Date();
+  return {
+    joinedDate: now.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    }),
+    member: {
+      id: `${now.getTime()}-1`,
+      name: draft.name.trim(),
+      role: 'Primary Resident',
+      phone: draft.phone.trim(),
+      documentName: draft.documentName.trim(),
+      documentUri: draft.documentUri || undefined,
+    },
   };
-  input.click();
-  return true;
 };
+
+interface WebDownloadEnv {
+  document?: {
+    createElement: (tag: string) => {
+      href: string;
+      download: string;
+      click: () => void;
+    };
+  };
+  URL?: {
+    createObjectURL: (file: unknown) => string;
+    revokeObjectURL?: (url: string) => void;
+  };
+}
 
 export default function RoomsView({
   rooms: propRooms,
@@ -387,7 +375,7 @@ export default function RoomsView({
   floors: propFloors,
   onBack,
 }: RoomsViewProps) {
-  const { refreshWorkspace } = useAppData();
+  const { refreshWorkspace, settings, updateSettings } = useAppData();
 
   const [localRooms, setLocalRooms] = useState<RoomItem[]>(INITIAL_ROOMS);
   const rooms = propRooms || localRooms;
@@ -424,16 +412,21 @@ export default function RoomsView({
 
   // Book Room form state
   const [bookingType, setBookingType] = useState<BookingType>('Family');
-  const [bookingMembers, setBookingMembers] = useState<[BookingMemberDraft, BookingMemberDraft]>([
-    createEmptyMemberDraft(),
-    createEmptyMemberDraft(),
-  ]);
+  const [bookingMember, setBookingMember] = useState<BookingMemberDraft>(createEmptyMemberDraft);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingReceipt, setBookingReceipt] = useState<BookingReceipt | null>(null);
 
   // Cross-platform notice banner & destructive action confirmation dialog
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+
+  // CSV Upload & Import Modal state
+  const [isCsvModalVisible, setIsCsvModalVisible] = useState(false);
+  const [csvFileName, setCsvFileName] = useState<string | null>(null);
+  const [csvResult, setCsvResult] = useState<ParsedRoomsCsvImportResult | null>(null);
+  const [csvError, setCsvError] = useState<string | null>(null);
+  const [csvLoading, setCsvLoading] = useState(false);
+  const [updateExistingFromCsv, setUpdateExistingFromCsv] = useState(false);
 
   const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const effectiveScreen = activeScreen !== 'main' && !activeRoom ? 'main' : activeScreen;
@@ -503,7 +496,7 @@ export default function RoomsView({
 
   const handleOpenBook = (room: RoomItem, from: 'main' | 'details') => {
     setBookingType('Family');
-    setBookingMembers([createEmptyMemberDraft(), createEmptyMemberDraft()]);
+    setBookingMember(createEmptyMemberDraft());
     setBookingError(null);
     setStatusNotice(null);
     setActiveRoomId(room.id);
@@ -541,90 +534,53 @@ export default function RoomsView({
     setStatusNotice(`Updated rent and deposit for ${activeRoom.roomNumber}.`);
   };
 
-  const updateMemberDraft = (index: 0 | 1, patch: Partial<BookingMemberDraft>) => {
-    setBookingMembers((prev) => {
-      const next: [BookingMemberDraft, BookingMemberDraft] = [
-        { ...prev[0] },
-        { ...prev[1] },
-      ];
-      next[index] = { ...next[index], ...patch };
-      return next;
-    });
+  const updateMemberDraft = (patch: Partial<BookingMemberDraft>) => {
+    setBookingMember((prev) => ({ ...prev, ...patch }));
     if (bookingError) setBookingError(null);
   };
 
-  const handlePickDocument = (index: 0 | 1) => {
-    if (Platform.OS === 'web') {
-      const opened = pickWebFile('.pdf,.jpg,.jpeg,.png,.doc,.docx', (fileName, uri) => {
-        updateMemberDraft(index, { documentName: fileName, documentUri: uri });
+  const handlePickDocument = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/pdf',
+          'image/*',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ],
+        copyToCacheDirectory: true,
       });
-      if (opened) return;
-    }
-    const fallbackDoc = SAMPLE_DOCUMENTS[index % SAMPLE_DOCUMENTS.length];
-    updateMemberDraft(index, { documentName: fallbackDoc, documentUri: '' });
-  };
 
-  const handlePickPhoto = (index: 0 | 1) => {
-    if (Platform.OS === 'web') {
-      const opened = pickWebFile('image/*', (_fileName, uri) => {
-        if (uri) updateMemberDraft(index, { imageUri: uri });
-      });
-      if (opened) return;
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        updateMemberDraft({
+          documentName: asset.name || 'Selected_Document',
+          documentUri: asset.uri,
+        });
+      }
+    } catch {
+      setBookingError('Could not open file picker. Please try again.');
     }
-    const fallbackAvatar = SAMPLE_AVATARS[index % SAMPLE_AVATARS.length];
-    updateMemberDraft(index, { imageUri: fallbackAvatar });
   };
 
   const handleConfirmBooking = () => {
     if (!activeRoom) return;
-    const requiredCount = bookingType === 'Family' ? 2 : 1;
 
-    for (let i = 0; i < requiredCount; i++) {
-      const idx = i as 0 | 1;
-      const draft = bookingMembers[idx];
-      const memberLabel = bookingType === 'Family' ? `Member ${idx + 1}` : 'Resident';
-
-      if (!draft.name.trim()) {
-        setBookingError(`Please enter ${memberLabel} name.`);
-        return;
-      }
-      if (!draft.phone.trim()) {
-        setBookingError(`Please enter ${memberLabel} contact number.`);
-        return;
-      }
-      if (!draft.documentName.trim()) {
-        setBookingError(`Please upload ID document for ${memberLabel}.`);
-        return;
-      }
-      if (!draft.imageUri.trim()) {
-        setBookingError(`Please upload photo for ${memberLabel}.`);
-        return;
-      }
+    if (!bookingMember.name.trim()) {
+      setBookingError('Please enter resident name.');
+      return;
+    }
+    if (!bookingMember.phone.trim()) {
+      setBookingError('Please enter resident contact number.');
+      return;
+    }
+    if (!bookingMember.documentName.trim()) {
+      setBookingError('Please upload an ID document.');
+      return;
     }
 
-    const joinedDate = new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: '2-digit',
-      year: 'numeric',
-    });
-
-    const newMembers: RoomMember[] = Array.from({ length: requiredCount }, (_, idx) => {
-      const draft = bookingMembers[idx as 0 | 1];
-      return {
-        id: `${Date.now()}-${idx + 1}`,
-        name: draft.name.trim(),
-        role:
-          idx === 0
-            ? 'Primary Resident'
-            : bookingType === 'Family'
-              ? 'Family Member / Co-occupant'
-              : 'Co-occupant',
-        phone: draft.phone.trim(),
-        imageUri: draft.imageUri,
-        documentName: draft.documentName,
-        documentUri: draft.documentUri || undefined,
-      };
-    });
+    const { member, joinedDate } = createBookedResident(bookingMember);
+    const newMembers: RoomMember[] = [member];
 
     const updatedRoom: RoomItem = {
       ...activeRoom,
@@ -684,29 +640,150 @@ export default function RoomsView({
     });
   };
 
-  const renderMemberBookingCard = (memberIndex: 0 | 1) => {
-    const draft = bookingMembers[memberIndex];
-    const isPrimary = memberIndex === 0;
-    const badgeLabel = isPrimary ? 'MEMBER 1 · PRIMARY' : 'MEMBER 2 · FAMILY';
+  const handleOpenCsvModal = () => {
+    setCsvFileName(null);
+    setCsvResult(null);
+    setCsvError(null);
+    setUpdateExistingFromCsv(false);
+    setIsCsvModalVisible(true);
+  };
 
+  const handleDownloadOrLoadSampleCsv = () => {
+    if (Platform.OS === 'web') {
+      const webEnv = globalThis as unknown as WebDownloadEnv;
+      if (webEnv.document && webEnv.URL?.createObjectURL && typeof Blob !== 'undefined') {
+        const blob = new Blob([ROOMS_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
+        const url = webEnv.URL.createObjectURL(blob);
+        const link = webEnv.document.createElement('a');
+        link.href = url;
+        link.download = 'luvora_rooms_template.csv';
+        link.click();
+        webEnv.URL.revokeObjectURL?.(url);
+        return;
+      }
+    }
+    const sampleParsed = parseRoomsCsvImport(ROOMS_CSV_TEMPLATE, rooms, {
+      existingRoomTypes: roomTypes,
+    });
+    setCsvFileName('luvora_rooms_template.csv');
+    setCsvResult(sampleParsed);
+    setCsvError(null);
+  };
+
+  const handlePickCsvFile = async () => {
+    setCsvError(null);
+    setCsvLoading(true);
+    try {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'text/comma-separated-values', 'application/csv', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.[0]) {
+        return;
+      }
+      const asset = res.assets[0];
+      const name = asset.name || 'rooms.csv';
+      let text = '';
+      if (asset.file && typeof asset.file.text === 'function') {
+        text = await asset.file.text();
+      } else if (asset.uri) {
+        const response = await fetch(asset.uri);
+        text = await response.text();
+      }
+      if (!text.trim()) {
+        setCsvError('The selected CSV file is empty.');
+        setCsvResult(null);
+        setCsvFileName(name);
+        return;
+      }
+      const parsed = parseRoomsCsvImport(text, rooms, {
+        existingRoomTypes: roomTypes,
+      });
+      setCsvFileName(name);
+      setCsvResult(parsed);
+      if (parsed.roomsToAdd.length === 0 && parsed.roomsToUpdate.length > 0) {
+        setUpdateExistingFromCsv(true);
+      }
+    } catch {
+      setCsvError('Could not read the selected CSV file. Please try again.');
+    } finally {
+      setCsvLoading(false);
+    }
+  };
+
+  const handleConfirmCsvImport = () => {
+    if (!csvResult) return;
+    const toAdd = csvResult.roomsToAdd;
+    const toUpdate = updateExistingFromCsv ? csvResult.roomsToUpdate : [];
+    if (toAdd.length === 0 && toUpdate.length === 0) {
+      setCsvError('No rooms selected to import.');
+      return;
+    }
+
+    const updatesById = new Map(toUpdate.map((r) => [r.id, r]));
+    const nextRooms = [
+      ...rooms.map((r) => updatesById.get(r.id) ?? r),
+      ...toAdd,
+    ].sort(sortRoomNumbers);
+
+    setRooms(nextRooms);
+
+    // Sync any newly discovered floors or room types into workspace settings
+    const importedRooms = [...toAdd, ...toUpdate];
+    const nextFloors = [...settings.floors];
+    const nextRoomTypes = [...settings.roomTypes];
+    let floorsChanged = false;
+    let typesChanged = false;
+
+    importedRooms.forEach((room) => {
+      const rf = getRoomFloor(room);
+      if (rf && !nextFloors.some((f) => matchesFloorName(f, rf))) {
+        nextFloors.push(rf);
+        floorsChanged = true;
+      }
+      if (room.type && !nextRoomTypes.some((t) => matchesRoomType(t, room.type))) {
+        nextRoomTypes.push(room.type);
+        typesChanged = true;
+      }
+    });
+
+    if (floorsChanged || typesChanged) {
+      void updateSettings({
+        ...(floorsChanged ? { floors: nextFloors } : {}),
+        ...(typesChanged ? { roomTypes: nextRoomTypes } : {}),
+      });
+    }
+
+    setIsCsvModalVisible(false);
+    setSelectedFloor(null);
+    setSelectedRoomType(null);
+    setExpandedRoomId(null);
+
+    const parts: string[] = [];
+    if (toAdd.length > 0) {
+      parts.push(`added ${toAdd.length} ${toAdd.length === 1 ? 'room' : 'rooms'}`);
+    }
+    if (toUpdate.length > 0) {
+      parts.push(`updated ${toUpdate.length} ${toUpdate.length === 1 ? 'room' : 'rooms'}`);
+    }
+    setStatusNotice(`CSV imported: ${parts.join(' and ')}.`);
+  };
+
+  const renderMemberBookingCard = () => {
     return (
-      <View key={memberIndex} style={styles.memberFormCard}>
+      <View style={styles.memberFormCard}>
         <View style={styles.memberFormHeader}>
-          <View style={styles.memberFormBadge}>
-            <Text style={styles.memberFormBadgeText}>{badgeLabel}</Text>
-          </View>
-          <Text style={styles.memberFormTitle}>
-            {isPrimary ? 'Primary Member' : 'Second Member'}
-          </Text>
+          <Text style={styles.memberFormBadgeText}>RESIDENT DETAILS</Text>
+          <Text style={styles.memberFormTitle}>Primary Resident</Text>
         </View>
 
         <Text style={styles.inputLabel}>Name *</Text>
         <TextInput
           style={styles.inputField}
-          placeholder={isPrimary ? 'Enter resident name' : 'Enter co-occupant name'}
+          placeholder="Enter resident name"
           placeholderTextColor={Palette.textMuted}
-          value={draft.name}
-          onChangeText={(text) => updateMemberDraft(memberIndex, { name: text })}
+          value={bookingMember.name}
+          onChangeText={(text) => updateMemberDraft({ name: text })}
         />
 
         <Text style={styles.inputLabel}>Contact Number *</Text>
@@ -715,97 +792,40 @@ export default function RoomsView({
           placeholder="Enter contact number"
           placeholderTextColor={Palette.textMuted}
           keyboardType="phone-pad"
-          value={draft.phone}
-          onChangeText={(text) => updateMemberDraft(memberIndex, { phone: text })}
+          value={bookingMember.phone}
+          onChangeText={(text) => updateMemberDraft({ phone: text })}
         />
 
         <Text style={styles.inputLabel}>Document Upload *</Text>
-        {draft.documentName ? (
+        {bookingMember.documentName ? (
           <View style={styles.uploadedDocContainer}>
             <View style={styles.docIconBox}>
               <Feather name="file-text" size={Typography.iconSize.base} color={Palette.accentText} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.docFileName} numberOfLines={1}>
-                {draft.documentName}
+                {bookingMember.documentName}
               </Text>
-              <TouchableOpacity onPress={() => handlePickDocument(memberIndex)}>
-                <Text style={styles.changePhotoText}>Change document</Text>
+              <TouchableOpacity onPress={handlePickDocument}>
+                <Text style={styles.changeDocumentText}>Change document</Text>
               </TouchableOpacity>
             </View>
             <TouchableOpacity
-              onPress={() => updateMemberDraft(memberIndex, { documentName: '', documentUri: '' })}
+              onPress={() => updateMemberDraft({ documentName: '', documentUri: '' })}
             >
               <Feather name="x-circle" size={Typography.iconSize.base} color={Palette.status.overdue.text} />
             </TouchableOpacity>
           </View>
         ) : (
-          <>
-            <TouchableOpacity
-              style={styles.uploadBox}
-              activeOpacity={0.75}
-              onPress={() => handlePickDocument(memberIndex)}
-            >
-              <Feather name="upload" size={Typography.iconSize.base} color={Palette.accentText} />
-              <Text style={styles.uploadBoxText}>Upload Document</Text>
-              <Text style={styles.uploadBoxSub}>Aadhaar, PAN, or Passport (PDF / Image)</Text>
-            </TouchableOpacity>
-            <View style={styles.sampleRow}>
-              <Text style={styles.sampleRowLabel}>Quick attach:</Text>
-              {SAMPLE_DOCUMENTS.map((docName) => (
-                <TouchableOpacity
-                  key={docName}
-                  style={styles.sampleDocChip}
-                  activeOpacity={0.75}
-                  onPress={() => updateMemberDraft(memberIndex, { documentName: docName, documentUri: '' })}
-                >
-                  <Text style={styles.sampleDocChipText}>{docName.replace('.pdf', '')}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-
-        <Text style={styles.inputLabel}>Photo Upload *</Text>
-        {draft.imageUri ? (
-          <View style={styles.uploadedPreviewContainer}>
-            <Image source={{ uri: draft.imageUri }} style={styles.uploadedAvatar} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.photoUploadedText}>Photo selected</Text>
-              <TouchableOpacity onPress={() => handlePickPhoto(memberIndex)}>
-                <Text style={styles.changePhotoText}>Change photo</Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity onPress={() => updateMemberDraft(memberIndex, { imageUri: '' })}>
-              <Feather name="x-circle" size={Typography.iconSize.base} color={Palette.status.overdue.text} />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <>
-            <TouchableOpacity
-              style={styles.uploadBox}
-              activeOpacity={0.75}
-              onPress={() => handlePickPhoto(memberIndex)}
-            >
-              <Feather name="camera" size={Typography.iconSize.base} color={Palette.accentText} />
-              <Text style={styles.uploadBoxText}>Upload Photo</Text>
-              <Text style={styles.uploadBoxSub}>Select passport or profile photo</Text>
-            </TouchableOpacity>
-            <View style={styles.sampleRow}>
-              <Text style={styles.sampleRowLabel}>Quick pick:</Text>
-              {SAMPLE_AVATARS.map((avatarUri, avatarIdx) => (
-                <TouchableOpacity
-                  key={avatarUri}
-                  style={styles.sampleAvatarThumbWrap}
-                  activeOpacity={0.8}
-                  onPress={() => updateMemberDraft(memberIndex, { imageUri: avatarUri })}
-                >
-                  <Image source={{ uri: avatarUri }} style={styles.sampleAvatarThumb} />
-                  <Text style={styles.sampleDocChipText}>{avatarIdx + 1}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
+          <TouchableOpacity
+            style={styles.uploadBox}
+            activeOpacity={0.75}
+            onPress={handlePickDocument}
+          >
+            <Feather name="upload" size={Typography.iconSize.base} color={Palette.accentText} />
+            <Text style={styles.uploadBoxText}>Upload Document</Text>
+            <Text style={styles.uploadBoxSub}>Select PDF, Image, or Word file from device</Text>
+          </TouchableOpacity>
         )}
       </View>
     );
@@ -1216,28 +1236,21 @@ export default function RoomsView({
                         setBookingError(null);
                       }}
                     >
-                      <View style={styles.bookingTypeTopRow}>
-                        <Feather
-                          name="users"
-                          size={Typography.iconSize.base}
-                          color={bookingType === 'Family' ? Palette.onPrimary : Palette.accentText}
-                        />
-                        <Text
-                          style={[
-                            styles.bookingTypeTitle,
-                            bookingType === 'Family' && styles.bookingTypeTitleActive,
-                          ]}
-                        >
-                          Family
-                        </Text>
-                      </View>
+                      <Text
+                        style={[
+                          styles.bookingTypeTitle,
+                          bookingType === 'Family' && styles.bookingTypeTitleActive,
+                        ]}
+                      >
+                        Family
+                      </Text>
                       <Text
                         style={[
                           styles.bookingTypeSub,
                           bookingType === 'Family' && styles.bookingTypeSubActive,
                         ]}
                       >
-                        2 Members · Docs & Photos
+                        Family stay · Doc required
                       </Text>
                     </TouchableOpacity>
 
@@ -1252,35 +1265,27 @@ export default function RoomsView({
                         setBookingError(null);
                       }}
                     >
-                      <View style={styles.bookingTypeTopRow}>
-                        <Feather
-                          name="user"
-                          size={Typography.iconSize.base}
-                          color={bookingType === 'Bachelor' ? Palette.onPrimary : Palette.accentText}
-                        />
-                        <Text
-                          style={[
-                            styles.bookingTypeTitle,
-                            bookingType === 'Bachelor' && styles.bookingTypeTitleActive,
-                          ]}
-                        >
-                          Bachelor
-                        </Text>
-                      </View>
+                      <Text
+                        style={[
+                          styles.bookingTypeTitle,
+                          bookingType === 'Bachelor' && styles.bookingTypeTitleActive,
+                        ]}
+                      >
+                        Bachelor
+                      </Text>
                       <Text
                         style={[
                           styles.bookingTypeSub,
                           bookingType === 'Bachelor' && styles.bookingTypeSubActive,
                         ]}
                       >
-                        1 Resident · Doc & Photo
+                        Single resident · Doc required
                       </Text>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Member Forms: 2 members for Family, 1 member for Bachelor */}
-                  {renderMemberBookingCard(0)}
-                  {bookingType === 'Family' ? renderMemberBookingCard(1) : null}
+                  {/* Resident Form */}
+                  {renderMemberBookingCard()}
 
                   {bookingError ? (
                     <View style={styles.errorBanner}>
@@ -1429,6 +1434,16 @@ export default function RoomsView({
                         </View>
                       </View>
 
+                      <TouchableOpacity
+                        style={styles.csvHeroActionBtn}
+                        onPress={handleOpenCsvModal}
+                        activeOpacity={0.85}
+                        accessibilityRole="button"
+                        accessibilityLabel="Upload CSV file to import rooms"
+                      >
+                        <Text style={styles.csvHeroActionBtnText}>Upload CSV</Text>
+                      </TouchableOpacity>
+
                       {/* Floor section heading */}
                       <View style={styles.typesSectionHeaderRow}>
                         <Text style={styles.sectionTitle}>Select Floor</Text>
@@ -1441,9 +1456,13 @@ export default function RoomsView({
                         <View style={styles.emptyCard}>
                           <Feather name="layers" size={Typography.iconSize.lg} color={Palette.primary} />
                           <Text style={styles.emptyCardTitle}>No Floors Configured</Text>
-                          <Text style={styles.emptyCardSub}>
-                            Add floors and rooms in Settings to manage them here.
-                          </Text>
+                          <TouchableOpacity
+                            style={styles.emptyCsvBtn}
+                            activeOpacity={0.85}
+                            onPress={handleOpenCsvModal}
+                          >
+                            <Text style={styles.emptyCsvBtnText}>Upload Rooms CSV</Text>
+                          </TouchableOpacity>
                         </View>
                       ) : (
                         displayFloors.map((floorName) => {
@@ -1869,6 +1888,219 @@ export default function RoomsView({
               </View>
             </View>
           ) : null}
+        </View>
+      </Modal>
+
+      {/* Upload Rooms CSV Modal */}
+      <Modal
+        visible={isCsvModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsCsvModalVisible(false)}
+      >
+        <View style={styles.centerModalOverlay}>
+          <TouchableWithoutFeedback onPress={() => setIsCsvModalVisible(false)}>
+            <View style={styles.centerModalBackdrop} />
+          </TouchableWithoutFeedback>
+          <View style={styles.csvModalCard}>
+            <View style={styles.csvModalHeader}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={styles.csvModalTitle}>Import Rooms from CSV</Text>
+              </View>
+              <TouchableOpacity
+                style={styles.csvCloseBtn}
+                onPress={() => setIsCsvModalVisible(false)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Close CSV import modal"
+              >
+                <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              style={styles.csvModalBody}
+              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+            >
+              <View style={styles.csvFormatBox}>
+                <View style={styles.csvFormatHeaderRow}>
+                  <Text style={styles.csvFormatTitle}>SUPPORTED COLUMNS</Text>
+                  <TouchableOpacity onPress={handleDownloadOrLoadSampleCsv} activeOpacity={0.75}>
+                    <Text style={styles.csvSampleLink}>
+                      {Platform.OS === 'web' ? 'Download Sample' : 'Load Sample'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.csvFormatCols}>
+                  roomNumber, floor, wing, type, monthlyRent, depositAmount, status, tenantName, phone, bookingType, furnished, areaSqFt
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.csvPickBtn}
+                activeOpacity={0.8}
+                onPress={() => void handlePickCsvFile()}
+                disabled={csvLoading}
+              >
+                <Feather name="file-plus" size={Typography.iconSize.base} color={Palette.accentText} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.csvPickBtnTitle}>
+                    {csvLoading
+                      ? 'Reading CSV file...'
+                      : csvFileName
+                        ? csvFileName
+                        : 'Choose CSV File'}
+                  </Text>
+                  <Text style={styles.csvPickBtnSub}>
+                    Tap to select a .csv file from your device
+                  </Text>
+                </View>
+                <Feather name="chevron-right" size={Typography.iconSize.sm} color={Palette.primary} />
+              </TouchableOpacity>
+
+              {csvError ? (
+                <View style={styles.errorBanner}>
+                  <Feather
+                    name="alert-circle"
+                    size={Typography.iconSize.sm}
+                    color={Palette.status.overdue.text}
+                  />
+                  <Text style={styles.errorBannerText}>{csvError}</Text>
+                </View>
+              ) : null}
+
+              {csvResult ? (
+                <View style={styles.csvPreviewSection}>
+                  <View style={styles.csvStatsRow}>
+                    <View style={styles.csvStatChip}>
+                      <Text style={styles.csvStatChipValue}>{csvResult.roomsToAdd.length}</Text>
+                      <Text style={styles.csvStatChipLabel}>New</Text>
+                    </View>
+                    <View style={styles.csvStatChip}>
+                      <Text style={styles.csvStatChipValue}>{csvResult.roomsToUpdate.length}</Text>
+                      <Text style={styles.csvStatChipLabel}>Existing</Text>
+                    </View>
+                    <View style={styles.csvStatChip}>
+                      <Text
+                        style={[
+                          styles.csvStatChipValue,
+                          csvResult.errors.length > 0 && { color: Palette.status.overdue.text },
+                        ]}
+                      >
+                        {csvResult.errors.length}
+                      </Text>
+                      <Text style={styles.csvStatChipLabel}>Errors</Text>
+                    </View>
+                  </View>
+
+                  {csvResult.roomsToUpdate.length > 0 ? (
+                    <View style={styles.csvUpdateToggleRow}>
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.csvUpdateToggleTitle}>Update existing rooms</Text>
+                        <Text style={styles.csvUpdateToggleSub}>
+                          Overwrite matching room numbers already in your list
+                        </Text>
+                      </View>
+                      <Switch
+                        value={updateExistingFromCsv}
+                        onValueChange={setUpdateExistingFromCsv}
+                        trackColor={{ false: Palette.border, true: Palette.primary }}
+                        thumbColor={Palette.surface}
+                      />
+                    </View>
+                  ) : null}
+
+                  {csvResult.previewEntries.length > 0 ? (
+                    <View style={styles.csvListBox}>
+                      <Text style={styles.csvListHeading}>
+                        PARSED ROOMS ({csvResult.previewEntries.length})
+                      </Text>
+                      {csvResult.previewEntries.slice(0, 25).map((entry) => (
+                        <View key={`${entry.rowNumber}-${entry.room.roomNumber}`} style={styles.csvListRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.csvListRoomTitle}>
+                              {entry.room.roomNumber} · {entry.room.type}
+                            </Text>
+                            <Text style={styles.csvListRoomMeta}>
+                              {entry.room.floor || entry.room.wing} · {entry.room.monthlyRent}/mo
+                              {entry.room.members[0] ? ` · ${entry.room.members[0].name}` : ''}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.csvRowBadge,
+                              entry.isUpdate
+                                ? styles.csvRowBadgeUpdate
+                                : styles.csvRowBadgeNew,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.csvRowBadgeText,
+                                entry.isUpdate
+                                  ? styles.csvRowBadgeTextUpdate
+                                  : styles.csvRowBadgeTextNew,
+                              ]}
+                            >
+                              {entry.isUpdate ? 'Existing' : 'New'}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                      {csvResult.previewEntries.length > 25 ? (
+                        <Text style={styles.csvMoreText}>
+                          +{csvResult.previewEntries.length - 25} more rooms in file
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {csvResult.errors.length > 0 ? (
+                    <View style={styles.csvErrorListBox}>
+                      <Text style={styles.csvErrorListHeading}>
+                        SKIPPED ROWS ({csvResult.errors.length})
+                      </Text>
+                      {csvResult.errors.slice(0, 10).map((err) => (
+                        <Text key={`${err.rowNumber}-${err.roomNumber}`} style={styles.csvErrorItemText}>
+                          Row {err.rowNumber} ({err.roomNumber}): {err.message}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.csvModalActions}>
+              <TouchableOpacity
+                style={styles.confirmCancelBtn}
+                onPress={() => setIsCsvModalVisible(false)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              {(() => {
+                const importCount = csvResult
+                  ? csvResult.roomsToAdd.length +
+                    (updateExistingFromCsv ? csvResult.roomsToUpdate.length : 0)
+                  : 0;
+                const disabled = importCount === 0;
+                return (
+                  <TouchableOpacity
+                    style={[styles.csvImportBtn, disabled && styles.csvImportBtnDisabled]}
+                    onPress={handleConfirmCsvImport}
+                    activeOpacity={0.85}
+                    disabled={disabled}
+                  >
+                    <Text style={styles.csvImportBtnText}>
+                      {importCount > 0 ? `Import (${importCount})` : 'Import Rooms'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })()}
+            </View>
+          </View>
         </View>
       </Modal>
     </KeyboardAvoidingView>
@@ -2709,16 +2941,11 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.primary,
     borderColor: Palette.primary,
   },
-  bookingTypeTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
-  },
   bookingTypeTitle: {
     fontSize: Typography.fontSize.md,
     fontWeight: '700',
     color: Palette.text,
+    marginBottom: 4,
   },
   bookingTypeTitleActive: {
     color: Palette.onPrimary,
@@ -2747,14 +2974,6 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     borderBottomWidth: 1,
     borderBottomColor: Palette.divider,
-  },
-  memberFormBadge: {
-    backgroundColor: Palette.iconBg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
   },
   memberFormBadgeText: {
     fontSize: Typography.fontSize.caption,
@@ -2798,69 +3017,7 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     marginTop: 2,
   },
-  sampleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8,
-  },
-  sampleRowLabel: {
-    fontSize: Typography.fontSize.caption,
-    color: Palette.textSecondary,
-    fontWeight: '600',
-  },
-  sampleDocChip: {
-    backgroundColor: Palette.iconBg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  sampleDocChipText: {
-    fontSize: Typography.fontSize.caption,
-    color: Palette.accentText,
-    fontWeight: '600',
-  },
-  sampleAvatarThumbWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.iconBg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: 5,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  sampleAvatarThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: Radius.pill,
-  },
-  uploadedPreviewContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Palette.tint,
-    borderRadius: 5,
-    padding: 10,
-    marginTop: 2,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    gap: 12,
-  },
-  uploadedAvatar: {
-    width: 46,
-    height: 46,
-    borderRadius: Radius.pill,
-  },
-  photoUploadedText: {
-    fontSize: Typography.fontSize.sm,
-    fontWeight: '700',
-    color: Palette.text,
-  },
-  changePhotoText: {
+  changeDocumentText: {
     fontSize: Typography.fontSize.caption,
     color: Palette.accentText,
     fontWeight: '600',
@@ -3071,6 +3228,267 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   confirmDangerText: {
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '700',
+    color: Palette.onPrimary,
+  },
+  csvHeroActionBtn: {
+    backgroundColor: Palette.primary,
+    borderRadius: 5,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  csvHeroActionBtnText: {
+    fontSize: Typography.fontSize.md,
+    fontWeight: '700',
+    color: Palette.onPrimary,
+  },
+  emptyCsvBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+    backgroundColor: Palette.primary,
+    borderRadius: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  emptyCsvBtnText: {
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '700',
+    color: Palette.onPrimary,
+  },
+  csvModalCard: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '86%',
+    backgroundColor: Palette.surface,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: 18,
+  },
+  csvModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  csvModalTitle: {
+    fontSize: Typography.fontSize.lg,
+    fontWeight: '800',
+    color: Palette.text,
+  },
+  csvModalSub: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  csvCloseBtn: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  csvModalBody: {
+    maxHeight: 420,
+  },
+  csvFormatBox: {
+    backgroundColor: Palette.tint,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 5,
+    padding: 10,
+    marginBottom: 12,
+  },
+  csvFormatHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  csvFormatTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Palette.accentText,
+    letterSpacing: 0.4,
+  },
+  csvSampleLink: {
+    fontSize: Typography.fontSize.caption,
+    fontWeight: '700',
+    color: Palette.primary,
+  },
+  csvFormatCols: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    lineHeight: 16,
+  },
+  csvPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+    borderRadius: 5,
+    padding: 12,
+    marginBottom: 12,
+  },
+  csvPickBtnTitle: {
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '700',
+    color: Palette.text,
+  },
+  csvPickBtnSub: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  csvPreviewSection: {
+    gap: 10,
+    marginBottom: 8,
+  },
+  csvStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  csvStatChip: {
+    flex: 1,
+    backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 5,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  csvStatChipValue: {
+    fontSize: Typography.fontSize.md,
+    fontWeight: '800',
+    color: Palette.primary,
+  },
+  csvStatChipLabel: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    fontWeight: '600',
+  },
+  csvUpdateToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  csvUpdateToggleTitle: {
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '700',
+    color: Palette.text,
+  },
+  csvUpdateToggleSub: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  csvListBox: {
+    backgroundColor: Palette.background,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 5,
+    padding: 10,
+    gap: 8,
+  },
+  csvListHeading: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Palette.textSecondary,
+    letterSpacing: 0.4,
+  },
+  csvListRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: Palette.divider,
+  },
+  csvListRoomTitle: {
+    fontSize: Typography.fontSize.sm,
+    fontWeight: '700',
+    color: Palette.text,
+  },
+  csvListRoomMeta: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  csvRowBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+  },
+  csvRowBadgeNew: {
+    backgroundColor: Palette.status.occupied.bg,
+  },
+  csvRowBadgeUpdate: {
+    backgroundColor: Palette.tint,
+  },
+  csvRowBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  csvRowBadgeTextNew: {
+    color: Palette.status.occupied.text,
+  },
+  csvRowBadgeTextUpdate: {
+    color: Palette.accentText,
+  },
+  csvMoreText: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.textSecondary,
+    fontWeight: '600',
+    textAlign: 'center',
+    paddingTop: 4,
+  },
+  csvErrorListBox: {
+    backgroundColor: Palette.status.overdue.bg,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: 5,
+    padding: 10,
+    gap: 4,
+  },
+  csvErrorListHeading: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Palette.status.overdue.text,
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  csvErrorItemText: {
+    fontSize: Typography.fontSize.caption,
+    color: Palette.status.overdue.text,
+  },
+  csvModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  csvImportBtn: {
+    flex: 1,
+    backgroundColor: Palette.primary,
+    borderRadius: 5,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  csvImportBtnDisabled: {
+    opacity: 0.45,
+  },
+  csvImportBtnText: {
     fontSize: Typography.fontSize.sm,
     fontWeight: '700',
     color: Palette.onPrimary,

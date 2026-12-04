@@ -18,17 +18,19 @@ import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import type { RoomItem } from '../../types/appData';
 import { formatRupeeAmount, parseRupeeAmount, sortRoomsByNumber } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
+import { DevRoomFormBody } from './DevRoomForm';
 import {
   DevBadge,
   DevButton,
   DevCard,
+  DevFormModal,
   DevPageHeader,
   DevSkeletonList,
   DevToastBanner,
   DevTypedConfirmModal,
 } from './DevUiPrimitives';
 
-export default function DevRoomList() {
+export default function DevRoomList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [rooms, setRooms] = useState<RoomItem[]>([]);
@@ -40,6 +42,7 @@ export default function DevRoomList() {
   const [bulkRent, setBulkRent] = useState('12000');
   const [bulkWing, setBulkWing] = useState('Floor 1');
   const [deleteTarget, setDeleteTarget] = useState<RoomItem | null>(null);
+  const [formTarget, setFormTarget] = useState<{ room?: RoomItem } | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const tenantId = activeTenant?.id ?? session.tenantId;
@@ -163,33 +166,35 @@ export default function DevRoomList() {
     return r.roomNumber.toLowerCase().includes(q) || r.wing.toLowerCase().includes(q);
   });
 
+  const headerActions = canWriteOps ? (
+    <View style={styles.actionRowTop}>
+      <DevButton label="Range" small variant="secondary" icon="layers" onPress={() => setBulkModal(true)} />
+      <DevButton
+        label="Import"
+        small
+        variant="secondary"
+        icon="upload"
+        onPress={() => navigate('ImportWizard', { entityType: 'rooms' })}
+      />
+      <DevButton label="Add" small icon="plus" onPress={() => setFormTarget({})} />
+    </View>
+  ) : null;
+
   return (
     <View style={styles.container}>
-      <DevPageHeader
-        title="Rooms"
-        subtitle={`${filtered.length} rooms`}
-        onBack={goBack}
-        rightAction={
-          canWriteOps ? (
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <DevButton label="Range" small variant="secondary" icon="layers" onPress={() => setBulkModal(true)} />
-              <DevButton
-                label="Import"
-                small
-                variant="secondary"
-                icon="upload"
-                onPress={() => navigate('ImportWizard', { entityType: 'rooms' })}
-              />
-              <DevButton
-                label="Add"
-                small
-                icon="plus"
-                onPress={() => navigate('RoomForm', { ownerUserId: ownerWs?.user_id, rooms })}
-              />
-            </View>
-          ) : null
-        }
-      />
+      {!embedded ? (
+        <DevPageHeader
+          title="Rooms"
+          subtitle={`${filtered.length} rooms`}
+          onBack={goBack}
+          rightAction={headerActions}
+        />
+      ) : (
+        <View style={styles.embeddedBar}>
+          <Text style={styles.embeddedTitle}>{filtered.length} rooms</Text>
+          {headerActions}
+        </View>
+      )}
 
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
@@ -233,9 +238,7 @@ export default function DevRoomList() {
                     label="Edit"
                     small
                     variant="secondary"
-                    onPress={() =>
-                      navigate('RoomForm', { room: item, ownerUserId: ownerWs?.user_id, rooms })
-                    }
+                    onPress={() => setFormTarget({ room: item })}
                   />
                   <DevButton
                     label="Delete"
@@ -279,12 +282,38 @@ export default function DevRoomList() {
         onCancel={() => setDeleteTarget(null)}
         onConfirm={(reason) => void handleDeleteRoom(reason)}
       />
+
+      <DevFormModal
+        visible={formTarget !== null}
+        title={formTarget?.room ? `Edit ${formTarget.room.roomNumber}` : 'Add Room'}
+        onClose={() => setFormTarget(null)}
+      >
+        <DevRoomFormBody
+          key={formTarget?.room?.id ?? 'new-room'}
+          existing={formTarget?.room}
+          ownerUserId={ownerWs?.user_id}
+          rooms={rooms}
+          onSaved={() => {
+            setFormTarget(null);
+            void loadRooms();
+          }}
+        />
+      </DevFormModal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 14 },
+  actionRowTop: { flexDirection: 'row', gap: 6 },
+  embeddedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    gap: 8,
+  },
+  embeddedTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   searchInput: {
     height: 44,
     borderWidth: 1,

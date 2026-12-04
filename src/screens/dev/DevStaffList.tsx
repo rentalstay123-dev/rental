@@ -9,21 +9,53 @@ import type { StaffMember, TransactionItem, NotificationItem } from '../../types
 import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import { formatRupeeAmount, formatShortDate, toIsoDate } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
+import DevCredentialsModal from './DevCredentialsModal';
+import { DevStaffFormBody } from './DevStaffForm';
 import {
   DevBadge,
   DevButton,
   DevCard,
+  DevFormModal,
   DevPageHeader,
   DevSkeletonList,
   DevToastBanner,
 } from './DevUiPrimitives';
 
-export default function DevStaffList() {
-  const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
+function buildSalaryArtifacts(member: StaffMember, dateStr: string) {
+  const now = Date.now();
+  const tx: TransactionItem = {
+    id: `tx-staff-${now}`,
+    kind: 'expense',
+    title: `Staff Salary (${member.name})`,
+    subtitle: `${member.role} · ${member.shift}`,
+    amount: formatRupeeAmount(member.numericSalary),
+    numericAmount: member.numericSalary,
+    date: dateStr,
+    dateIso: toIsoDate(new Date(now)),
+    createdAt: now,
+  };
+  const notice: NotificationItem = {
+    id: `sys-staff-${now}`,
+    type: 'system',
+    title: `Salary Paid · ${member.name}`,
+    senderName: 'Payroll',
+    tag: 'Payroll',
+    message: `Paid ${formatRupeeAmount(member.numericSalary)} to ${member.name} (${member.role}).`,
+    time: 'Just now',
+    createdAt: now,
+    isRead: false,
+  };
+  return { tx, notice };
+}
+
+export default function DevStaffList({ embedded = false }: { embedded?: boolean }) {
+  const { activeTenant, session, navigate, goBack, canWriteOps, isPlatformAdmin } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const [formTarget, setFormTarget] = useState<{ member?: StaffMember } | null>(null);
+  const [credTarget, setCredTarget] = useState<StaffMember | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const tenantId = activeTenant?.id ?? session.tenantId;
@@ -52,33 +84,11 @@ export default function DevStaffList() {
   const handlePaySalary = async (member: StaffMember) => {
     if (!ownerWs) return;
     try {
-      const now = Date.now();
       const dateStr = formatShortDate(new Date());
       const updatedStaff = staff.map((s) =>
         s.id === member.id ? { ...s, lastPaidDate: dateStr } : s
       );
-      const tx: TransactionItem = {
-        id: `tx-staff-${now}`,
-        kind: 'expense',
-        title: `Staff Salary (${member.name})`,
-        subtitle: `${member.role} · ${member.shift}`,
-        amount: formatRupeeAmount(member.numericSalary),
-        numericAmount: member.numericSalary,
-        date: dateStr,
-        dateIso: toIsoDate(new Date()),
-        createdAt: now,
-      };
-      const notice: NotificationItem = {
-        id: `sys-staff-${now}`,
-        type: 'system',
-        title: `Salary Paid · ${member.name}`,
-        senderName: 'Payroll',
-        tag: 'Payroll',
-        message: `Paid ${formatRupeeAmount(member.numericSalary)} to ${member.name} (${member.role}).`,
-        time: 'Just now',
-        createdAt: now,
-        isRead: false,
-      };
+      const { tx, notice } = buildSalaryArtifacts(member, dateStr);
       const nextTx = [tx, ...(ownerWs.transactions || [])];
       const nextNotices = [notice, ...(ownerWs.notifications || [])];
 
@@ -120,32 +130,34 @@ export default function DevStaffList() {
     return s.name.toLowerCase().includes(q) || s.role.toLowerCase().includes(q);
   });
 
+  const headerActions = canWriteOps ? (
+    <View style={styles.headActions}>
+      <DevButton
+        label="Import"
+        icon="upload"
+        small
+        variant="secondary"
+        onPress={() => navigate('ImportWizard', { entityType: 'staff' })}
+      />
+      <DevButton label="Add" icon="plus" small onPress={() => setFormTarget({})} />
+    </View>
+  ) : null;
+
   return (
     <View style={styles.container}>
-      <DevPageHeader
-        title="Staff Directory"
-        subtitle={`${filtered.length} staff members`}
-        onBack={goBack}
-        rightAction={
-          canWriteOps ? (
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <DevButton
-                label="Import"
-                icon="upload"
-                small
-                variant="secondary"
-                onPress={() => navigate('ImportWizard', { entityType: 'staff' })}
-              />
-              <DevButton
-                label="Add"
-                icon="plus"
-                small
-                onPress={() => navigate('StaffForm', { ownerUserId: ownerWs?.user_id, staff })}
-              />
-            </View>
-          ) : null
-        }
-      />
+      {!embedded ? (
+        <DevPageHeader
+          title="Staff Directory"
+          subtitle={`${filtered.length} staff members`}
+          onBack={goBack}
+          rightAction={headerActions}
+        />
+      ) : (
+        <View style={styles.embeddedBar}>
+          <Text style={styles.embeddedTitle}>{filtered.length} staff members</Text>
+          {headerActions}
+        </View>
+      )}
 
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
@@ -183,19 +195,20 @@ export default function DevStaffList() {
                     label="Edit"
                     small
                     variant="secondary"
-                    onPress={() =>
-                      navigate('StaffForm', {
-                        member: item,
-                        ownerUserId: ownerWs?.user_id,
-                        staff,
-                      })
-                    }
+                    onPress={() => setFormTarget({ member: item })}
                   />
                   <DevButton
                     label="Pay Salary"
                     small
                     icon="dollar-sign"
                     onPress={() => void handlePaySalary(item)}
+                  />
+                  <DevButton
+                    label="Login"
+                    small
+                    variant="secondary"
+                    icon="key"
+                    onPress={() => setCredTarget(item)}
                   />
                 </View>
               ) : null}
@@ -204,12 +217,50 @@ export default function DevStaffList() {
           ListEmptyComponent={<Text style={styles.empty}>No staff records found.</Text>}
         />
       )}
+
+      <DevFormModal
+        visible={formTarget !== null}
+        title={formTarget?.member ? 'Edit Staff' : 'Add Staff'}
+        onClose={() => setFormTarget(null)}
+      >
+        <DevStaffFormBody
+          key={formTarget?.member?.id ?? 'new-staff'}
+          existing={formTarget?.member}
+          ownerUserId={ownerWs?.user_id}
+          staff={staff}
+          onSaved={() => {
+            setFormTarget(null);
+            void loadStaff();
+          }}
+        />
+      </DevFormModal>
+
+      <DevCredentialsModal
+        key={credTarget?.id ?? 'none'}
+        visible={credTarget !== null}
+        onClose={() => setCredTarget(null)}
+        tenantId={tenantId}
+        defaultName={credTarget?.name || ''}
+        defaultRole="tenant_operator"
+        allowedRoles={
+          isPlatformAdmin ? undefined : ['tenant_operator', 'customer', 'support', 'billing']
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 14 },
+  headActions: { flexDirection: 'row', gap: 6 },
+  embeddedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    gap: 8,
+  },
+  embeddedTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   searchInput: {
     height: 44,
     borderWidth: 1,

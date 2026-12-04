@@ -7,7 +7,7 @@ import { DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimit
 
 export default function DevSqlConsole() {
   const { goBack, isPlatformAdmin } = useDevPortal();
-  const [sql, setSql] = useState('SELECT id, slug, name, plan, status FROM public.tenants ORDER BY created_at DESC LIMIT 20');
+  const [sql, setSql] = useState('SELECT id, slug, name, status FROM public.tenants ORDER BY created_at DESC LIMIT 20');
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [running, setRunning] = useState(false);

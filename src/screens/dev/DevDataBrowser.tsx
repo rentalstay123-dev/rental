@@ -179,7 +179,7 @@ export default function DevDataBrowser({ embedded = false }: { embedded?: boolea
           action: `data_browser_edit_${source}`,
         });
       } else {
-        throw new Error('Inline editing for user_roles/root workspaces requires DevConfigEditor or Support Tools.');
+        throw new Error('Inline editing for user_roles/root workspaces requires DevConfigEditor.');
       }
       setEditingRow(null);
       setToast({ msg: 'Row updated & audited.', type: 'success' });

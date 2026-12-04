@@ -142,6 +142,9 @@ const DEFAULT_RUNTIME_CONFIG: AppRuntimeConfig = {
   forceUpdate: false,
   updateAvailable: false,
   updateUrl: null,
+  subscriptionActive: true,
+  subscriptionExpiresAt: null,
+  accessAllowed: true,
 };
 
 export async function fetchAppRuntimeConfig(tenantSlug?: string | null): Promise<AppRuntimeConfig> {
@@ -179,6 +182,9 @@ export async function fetchAppRuntimeConfig(tenantSlug?: string | null): Promise
       forceUpdate: Boolean(cfg.forceUpdate && belowMin) || belowMin,
       updateAvailable: belowLatest,
       updateUrl: cfg.updateUrl ?? null,
+      subscriptionActive: cfg.subscriptionActive ?? true,
+      subscriptionExpiresAt: cfg.subscriptionExpiresAt ?? null,
+      accessAllowed: cfg.accessAllowed ?? true,
     };
   } catch {
     return DEFAULT_RUNTIME_CONFIG;
@@ -286,15 +292,11 @@ export async function invokeDevAdmin<T = Record<string, unknown>>(
 
 export async function listTenants(options?: {
   status?: string;
-  plan?: string;
   search?: string;
 }): Promise<Tenant[]> {
   let query = supabase.from('tenants').select('*').order('created_at', { ascending: false });
   if (options?.status && options.status !== 'all') {
     query = query.eq('status', options.status);
-  }
-  if (options?.plan && options.plan !== 'all') {
-    query = query.eq('plan', options.plan);
   }
   const { data, error } = await query;
   if (error) throw error;
@@ -376,6 +378,60 @@ export async function updateTenantConfig(
   return data as Tenant;
 }
 
+export async function setTenantSubscription(params: {
+  tenantId: string;
+  active?: boolean;
+  expiresAt?: string | null;
+  renewYears?: number;
+  reason?: string;
+}): Promise<Tenant> {
+  const payload: Record<string, unknown> = {
+    tenantId: params.tenantId,
+    reason: params.reason ?? 'Subscription updated via Developer Portal',
+  };
+  if (params.active !== undefined) payload.active = params.active;
+  if (params.expiresAt !== undefined) payload.expiresAt = params.expiresAt;
+  if (params.renewYears !== undefined) payload.renewYears = params.renewYears;
+  const result = await invokeDevAdmin<{ ok: boolean; tenant: Tenant }>('set_subscription', payload);
+  invalidateTenantCache(params.tenantId);
+  return result.tenant;
+}
+
+export interface CredentialsResult {
+  ok: boolean;
+  userId: string;
+  email: string;
+  role: string;
+  created: boolean;
+  tempPassword: string | null;
+}
+
+export interface OwnerCredentials {
+  email: string;
+  userId: string;
+  role: string;
+  created: boolean;
+  tempPassword: string | null;
+}
+
+export async function createCredentials(params: {
+  tenantId: string;
+  email: string;
+  password: string;
+  role: string;
+  fullName?: string;
+  reason?: string;
+}): Promise<CredentialsResult> {
+  return invokeDevAdmin<CredentialsResult>('create_credentials', {
+    tenantId: params.tenantId,
+    email: params.email,
+    password: params.password,
+    role: params.role,
+    fullName: params.fullName ?? '',
+    reason: params.reason ?? 'Credentials created via Developer Portal',
+  });
+}
+
 export async function listTenantMembers(tenantId: string): Promise<TenantMember[]> {
   const { data, error } = await supabase
     .from('tenant_members')
@@ -386,16 +442,41 @@ export async function listTenantMembers(tenantId: string): Promise<TenantMember[
   return (data ?? []) as TenantMember[];
 }
 
+export interface TenantSummaryMember {
+  id: string;
+  user_id: string;
+  role: string;
+  status: string;
+  email: string | null;
+  full_name: string | null;
+  created_at: string;
+}
+
+export interface TenantSummaryCounts {
+  members: number;
+  residents: number;
+  ownerWorkspaces: number;
+  customerWorkspaces: number;
+}
+
+export interface TenantSummary {
+  ok: boolean;
+  members: TenantSummaryMember[];
+  counts: TenantSummaryCounts;
+}
+
+export async function fetchTenantSummary(tenantId: string): Promise<TenantSummary> {
+  return invokeDevAdmin<TenantSummary>('tenant_summary', { tenantId });
+}
+
 // --- Workspaces & Residents scoped to a Tenant ---
 
 export async function fetchTenantOwnerWorkspaces(tenantId?: string | null): Promise<OwnerWorkspaceRow[]> {
-  let query = supabase.from('workspaces').select('*').order('updated_at', { ascending: false });
-  if (tenantId) {
-    query = query.eq('tenant_id', tenantId);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []) as OwnerWorkspaceRow[];
+  const res = await invokeDevAdmin<{ ok: boolean; workspaces: OwnerWorkspaceRow[] }>(
+    'list_owner_workspaces',
+    { tenantId: tenantId ?? null }
+  );
+  return res.workspaces ?? [];
 }
 
 export interface CustomerWorkspaceRecord {
@@ -409,16 +490,11 @@ export interface CustomerWorkspaceRecord {
 export async function fetchTenantCustomerWorkspaces(
   tenantId?: string | null
 ): Promise<CustomerWorkspaceRecord[]> {
-  let query = supabase
-    .from('customer_workspaces')
-    .select('*')
-    .order('updated_at', { ascending: false });
-  if (tenantId) {
-    query = query.eq('tenant_id', tenantId);
-  }
-  const { data, error } = await query;
-  if (error) throw error;
-  return (data ?? []) as CustomerWorkspaceRecord[];
+  const res = await invokeDevAdmin<{ ok: boolean; workspaces: CustomerWorkspaceRecord[] }>(
+    'list_customer_workspaces',
+    { tenantId: tenantId ?? null }
+  );
+  return res.workspaces ?? [];
 }
 
 export async function updateOwnerWorkspaceColumn(params: {
@@ -430,26 +506,12 @@ export async function updateOwnerWorkspaceColumn(params: {
   action: string;
   reason?: string;
 }): Promise<void> {
-  const nowIso = new Date().toISOString();
-  const payload = stripUndefined({
-    [params.column]: params.value,
-    updated_at: nowIso,
-  });
-
-  const { error } = await supabase
-    .from('workspaces')
-    .update(payload)
-    .eq('user_id', params.ownerUserId);
-
-  if (error) throw error;
-
-  await recordAuditLog({
+  await invokeDevAdmin('update_owner_workspace', {
     tenantId: params.tenantId,
-    actorUserId: params.actor.uid,
-    actorRole: params.actor.role,
-    action: params.action,
-    entityType: params.column,
-    entityId: params.ownerUserId,
+    ownerUserId: params.ownerUserId,
+    column: params.column,
+    value: params.value,
+    actionName: params.action,
     reason: params.reason ?? null,
   });
 }
@@ -462,28 +524,12 @@ export async function upsertCustomerWorkspaceRecord(params: {
   action: string;
   reason?: string;
 }): Promise<void> {
-  const nowIso = new Date().toISOString();
-  const { error } = await supabase.from('customer_workspaces').upsert({
-    user_id: params.userId,
-    tenant_id: params.tenantId,
-    workspace_data: stripUndefined(params.workspaceData),
-    initialized: true,
-    updated_at: nowIso,
-  });
-  if (error) throw error;
-
-  await recordAuditLog({
+  await invokeDevAdmin('upsert_customer_workspace', {
     tenantId: params.tenantId,
-    actorUserId: params.actor.uid,
-    actorRole: params.actor.role,
-    action: params.action,
-    entityType: 'customer_workspaces',
-    entityId: params.userId,
+    userId: params.userId,
+    workspaceData: stripUndefined(params.workspaceData),
+    actionName: params.action,
     reason: params.reason ?? null,
-    afterData: {
-      fullName: params.workspaceData.profile?.fullName,
-      roomNumber: params.workspaceData.room?.roomNumber,
-    },
   });
 }
 
@@ -646,6 +692,7 @@ export async function createAndRunImportJob(params: {
   fileContent: string | Blob;
   columnMapping: Record<string, string>;
   totalRows: number;
+  options?: Record<string, unknown>;
 }): Promise<ImportJob> {
   const storagePath = `${params.tenantId}/${Date.now()}_${params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
   const blob =
@@ -673,6 +720,7 @@ export async function createAndRunImportJob(params: {
       status: 'pending',
       total_rows: params.totalRows,
       column_mapping: params.columnMapping,
+      options: params.options ?? {},
       idempotency_key: idempotencyKey,
     })
     .select('*')

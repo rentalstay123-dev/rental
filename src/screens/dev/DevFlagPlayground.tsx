@@ -58,12 +58,12 @@ export default function DevFlagPlayground({ embedded = false }: { embedded?: boo
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
       <DevCard>
-        <Text style={styles.label}>Evaluate Rollout % for Seed User / Tenant ID</Text>
+        <Text style={styles.label}>Evaluate Rollout % for Seed User / Property ID</Text>
         <TextInput
           style={styles.input}
           value={seedUserId}
           onChangeText={setSeedUserId}
-          placeholder="user or tenant id"
+          placeholder="user or property id"
         />
       </DevCard>
 
@@ -75,7 +75,7 @@ export default function DevFlagPlayground({ embedded = false }: { embedded?: boo
               <View style={{ flex: 1 }}>
                 <Text style={styles.key}>{f.key}</Text>
                 <Text style={styles.meta}>
-                  {f.tenant_id ? 'Tenant' : 'Global'} · Rollout {f.rollout_pct}%
+                  {f.tenant_id ? 'Property' : 'Global'} · Rollout {f.rollout_pct}%
                 </Text>
               </View>
               <DevBadge label={effective ? 'ACTIVE' : 'OFF'} tone={effective ? 'success' : 'default'} />

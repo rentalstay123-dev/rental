@@ -57,7 +57,7 @@ interface PolicyViewProps {
 
 export default function PolicyView({ onBack }: PolicyViewProps) {
   const insets = useSafeAreaInsets();
-  const { profile, settings, rooms, refreshWorkspace } = useAppData();
+  const { profile, settings, rooms, refreshWorkspace, updateSettings } = useAppData();
 
   // Tab: only 'Agreement' and 'Rules' ('All' removed)
   const [activeTab, setActiveTab] = useState<TabFilter>('Agreement');
@@ -92,18 +92,23 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
   // Load rules & agreements from AsyncStorage
   useEffect(() => {
     async function loadData() {
-      // 1. Load Rules
+      // 1. Load Rules (prefer synced workspace rules, then local store, then defaults)
       try {
-        const storedRules = await AsyncStorage.getItem(STORAGE_KEY_ADMIN_RULES);
-        if (storedRules) {
-          const parsed = JSON.parse(storedRules) as PropertyRule[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setRules(parsed);
+        const remoteRules = settings.houseRules;
+        if (Array.isArray(remoteRules) && remoteRules.length > 0) {
+          setRules(remoteRules);
+        } else {
+          const storedRules = await AsyncStorage.getItem(STORAGE_KEY_ADMIN_RULES);
+          if (storedRules) {
+            const parsed = JSON.parse(storedRules) as PropertyRule[];
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setRules(parsed);
+            } else {
+              setRules(createInitialPropertyRules());
+            }
           } else {
             setRules(createInitialPropertyRules());
           }
-        } else {
-          setRules(createInitialPropertyRules());
         }
       } catch {
         setRules(createInitialPropertyRules());
@@ -128,16 +133,13 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
       }
     }
     void loadData();
-  }, []);
+  }, [settings.houseRules]);
 
   const saveRulesToStorage = useCallback(async (newRules: PropertyRule[]) => {
-    try {
-      setRules(newRules);
-      await AsyncStorage.setItem(STORAGE_KEY_ADMIN_RULES, JSON.stringify(newRules));
-    } catch {
-      // Handled silently
-    }
-  }, []);
+    setRules(newRules);
+    await AsyncStorage.setItem(STORAGE_KEY_ADMIN_RULES, JSON.stringify(newRules)).catch(() => {});
+    await updateSettings({ houseRules: newRules }).catch(() => {});
+  }, [updateSettings]);
 
   const saveAgreementsToStorage = useCallback(async (newAgreements: RoomAgreementRecord[]) => {
     try {

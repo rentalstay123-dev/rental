@@ -6,17 +6,21 @@ import {
   updateOwnerWorkspaceColumn,
 } from '../../services/devPortalService';
 import type { RoomItem } from '../../types/appData';
-import { formatRupeeAmount, parseRupeeAmount, sortRoomsByNumber } from '../../utils/finance';
+import { formatRupeeAmount, formatShortDate, parseRupeeAmount, sortRoomsByNumber } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
 import { DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
-export default function DevRoomForm() {
-  const { activeTenant, session, navParams, goBack } = useDevPortal();
-  const existing = navParams.room as RoomItem | undefined;
-  const passedRooms = navParams.rooms as RoomItem[] | undefined;
-  const passedOwnerId = navParams.ownerUserId as string | undefined;
+export interface DevRoomFormBodyProps {
+  existing?: RoomItem;
+  ownerUserId?: string;
+  rooms?: RoomItem[];
+  onSaved?: () => void;
+}
 
+export function DevRoomFormBody({ existing, ownerUserId, rooms, onSaved }: DevRoomFormBodyProps) {
+  const { activeTenant, session } = useDevPortal();
   const [roomNumber, setRoomNumber] = useState(existing?.roomNumber ?? 'Room 101');
+  const [floor, setFloor] = useState(existing?.floor ?? 'Floor 1');
   const [wing, setWing] = useState(existing?.wing ?? 'Floor 1');
   const [type, setType] = useState(existing?.type ?? '1 BHK');
   const [monthlyRent, setMonthlyRent] = useState(
@@ -26,9 +30,8 @@ export default function DevRoomForm() {
     existing ? String(parseRupeeAmount(existing.depositAmount)) : '25000'
   );
   const [status, setStatus] = useState<RoomItem['status']>(existing?.status ?? 'Vacant');
-  const [memberNames, setMemberNames] = useState(
-    existing?.members?.map((m) => m.name).join(', ') ?? ''
-  );
+  const [tenantName, setTenantName] = useState(existing?.members?.[0]?.name ?? '');
+  const [tenantPhone, setTenantPhone] = useState(existing?.members?.[0]?.phone ?? '');
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'error' | 'success' } | null>(null);
 
@@ -41,11 +44,11 @@ export default function DevRoomForm() {
     }
     setSaving(true);
     try {
-      let targetOwnerId = passedOwnerId;
-      let currentRooms = passedRooms ?? [];
+      let targetOwnerId = ownerUserId;
+      let currentRooms = rooms ?? [];
       if (!targetOwnerId) {
         const wss = await fetchTenantOwnerWorkspaces(tenantId);
-        if (!wss[0]) throw new Error('No owner workspace found for tenant');
+        if (!wss[0]) throw new Error('No owner workspace found for property');
         targetOwnerId = wss[0].user_id;
         currentRooms = wss[0].rooms || [];
       }
@@ -54,27 +57,40 @@ export default function DevRoomForm() {
         ? roomNumber.trim()
         : `Room ${roomNumber.trim()}`;
 
-      const parsedMembers = memberNames
-        .split(',')
-        .map((n) => n.trim())
-        .filter(Boolean)
-        .map((name, idx) => ({
-          id: existing?.members?.[idx]?.id ?? `m-${Date.now()}-${idx}`,
-          name,
-          role: idx === 0 ? 'Primary Resident' : 'Co-Resident',
-          phone: existing?.members?.[idx]?.phone ?? '',
-        }));
+      const members: RoomItem['members'] = [];
+      if (tenantName.trim()) {
+        members.push({
+          id: existing?.members?.[0]?.id ?? `m-${Date.now()}`,
+          name: tenantName.trim(),
+          role: 'Primary Resident',
+          phone: tenantPhone.trim(),
+          imageUri: existing?.members?.[0]?.imageUri,
+          documentName: existing?.members?.[0]?.documentName,
+          documentUri: existing?.members?.[0]?.documentUri,
+        });
+        if (existing?.members && existing.members.length > 1) {
+          members.push(...existing.members.slice(1));
+        }
+      }
+
+      const occupied = status !== 'Vacant';
+      const cleanFloor = floor.trim() || 'Floor 1';
 
       const nextRoom: RoomItem = {
         ...(existing ?? {}),
         id: existing?.id ?? `room-${Date.now()}`,
         roomNumber: normNumber,
-        wing: wing.trim() || 'Floor 1',
+        floor: cleanFloor,
+        wing: wing.trim() || cleanFloor,
         type: type.trim() || '1 BHK',
         monthlyRent: formatRupeeAmount(parseRupeeAmount(monthlyRent)),
         depositAmount: formatRupeeAmount(parseRupeeAmount(depositAmount)),
         status,
-        members: parsedMembers,
+        joinedDate: occupied
+          ? existing?.joinedDate ?? formatShortDate(new Date())
+          : undefined,
+        bookingType: occupied ? existing?.bookingType ?? 'Family' : undefined,
+        members,
       };
 
       const nextList = (
@@ -91,7 +107,7 @@ export default function DevRoomForm() {
         actor: { uid: session.uid, role: session.role },
         action: existing ? 'update_room' : 'create_room',
       });
-      goBack();
+      onSaved?.();
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : 'Save failed', type: 'error' });
     } finally {
@@ -100,26 +116,21 @@ export default function DevRoomForm() {
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
-      <DevPageHeader
-        title={existing ? `Edit ${existing.roomNumber}` : 'Add Room'}
-        subtitle="Maps to workspaces.rooms"
-        onBack={goBack}
-      />
+    <>
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
       <DevCard>
         <Text style={styles.label}>Room Number *</Text>
         <TextInput style={styles.input} value={roomNumber} onChangeText={setRoomNumber} />
-        <Text style={styles.label}>Floor / Wing</Text>
-        <TextInput style={styles.input} value={wing} onChangeText={setWing} />
+        <Text style={styles.label}>Floor</Text>
+        <TextInput style={styles.input} value={floor} onChangeText={setFloor} placeholder="Floor 1" placeholderTextColor={Palette.textMuted} />
+        <Text style={styles.label}>Wing / Block</Text>
+        <TextInput style={styles.input} value={wing} onChangeText={setWing} placeholder="Floor 1 / A Wing" placeholderTextColor={Palette.textMuted} />
         <Text style={styles.label}>Room Type</Text>
         <TextInput style={styles.input} value={type} onChangeText={setType} />
         <Text style={styles.label}>Monthly Rent (₹)</Text>
         <TextInput style={styles.input} value={monthlyRent} onChangeText={setMonthlyRent} keyboardType="numeric" />
         <Text style={styles.label}>Deposit Amount (₹)</Text>
         <TextInput style={styles.input} value={depositAmount} onChangeText={setDepositAmount} keyboardType="numeric" />
-        <Text style={styles.label}>Members (comma separated)</Text>
-        <TextInput style={styles.input} value={memberNames} onChangeText={setMemberNames} placeholder="Alice, Bob" placeholderTextColor={Palette.textMuted} />
 
         <Text style={styles.label}>Status</Text>
         <View style={styles.pillRow}>
@@ -134,8 +145,36 @@ export default function DevRoomForm() {
           ))}
         </View>
 
+        <Text style={styles.label}>Primary Resident Name</Text>
+        <TextInput style={styles.input} value={tenantName} onChangeText={setTenantName} placeholder="Resident name" placeholderTextColor={Palette.textMuted} />
+        <Text style={styles.label}>Primary Resident Phone</Text>
+        <TextInput style={styles.input} value={tenantPhone} onChangeText={setTenantPhone} keyboardType="phone-pad" placeholder="+91 ..." placeholderTextColor={Palette.textMuted} />
+
         <DevButton label="Save Room" icon="save" loading={saving} onPress={() => void handleSave()} />
       </DevCard>
+    </>
+  );
+}
+
+export default function DevRoomForm() {
+  const { navParams, goBack } = useDevPortal();
+  const existing = navParams.room as RoomItem | undefined;
+  const passedRooms = navParams.rooms as RoomItem[] | undefined;
+  const passedOwnerId = navParams.ownerUserId as string | undefined;
+
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+      <DevPageHeader
+        title={existing ? `Edit ${existing.roomNumber}` : 'Add Room'}
+        subtitle="Maps to workspaces.rooms"
+        onBack={goBack}
+      />
+      <DevRoomFormBody
+        existing={existing}
+        rooms={passedRooms}
+        ownerUserId={passedOwnerId}
+        onSaved={goBack}
+      />
     </ScrollView>
   );
 }

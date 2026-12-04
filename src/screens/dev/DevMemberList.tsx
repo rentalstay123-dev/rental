@@ -17,17 +17,20 @@ import {
   type CustomerWorkspaceRecord,
 } from '../../services/devPortalService';
 import { useDevPortal } from './DevPortalContext';
+import DevCredentialsModal from './DevCredentialsModal';
+import { DevMemberFormBody } from './DevMemberForm';
 import {
   DevBadge,
   DevButton,
   DevCard,
+  DevFormModal,
   DevPageHeader,
   DevSkeletonList,
   DevToastBanner,
 } from './DevUiPrimitives';
 
 export default function DevMemberList({ embedded = false }: { embedded?: boolean }) {
-  const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
+  const { activeTenant, session, navigate, goBack, canWriteOps, isPlatformAdmin } = useDevPortal();
   const [members, setMembers] = useState<CustomerWorkspaceRecord[]>([]);
   const [roomOptions, setRoomOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +39,8 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
   const [bulkRoomModal, setBulkRoomModal] = useState(false);
   const [targetRoom, setTargetRoom] = useState('');
   const [moveMember, setMoveMember] = useState<CustomerWorkspaceRecord | null>(null);
+  const [formTarget, setFormTarget] = useState<{ member?: CustomerWorkspaceRecord } | null>(null);
+  const [credTarget, setCredTarget] = useState<CustomerWorkspaceRecord | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null);
 
   const tenantId = activeTenant?.id ?? session.tenantId;
@@ -172,6 +177,19 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
     }
   };
 
+  const headerActions = canWriteOps ? (
+    <View style={styles.headActions}>
+      <DevButton
+        label="Import"
+        icon="upload"
+        small
+        variant="secondary"
+        onPress={() => navigate('ImportWizard', { entityType: 'members' })}
+      />
+      <DevButton label="Add" icon="plus" small onPress={() => setFormTarget({})} />
+    </View>
+  ) : null;
+
   return (
     <View style={styles.container}>
       {!embedded ? (
@@ -179,27 +197,14 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
           title="Members & Residents"
           subtitle={`${filtered.length} residents`}
           onBack={goBack}
-          rightAction={
-            canWriteOps ? (
-              <View style={styles.headActions}>
-                <DevButton
-                  label="Import"
-                  icon="upload"
-                  small
-                  variant="secondary"
-                  onPress={() => navigate('ImportWizard', { entityType: 'members' })}
-                />
-                <DevButton
-                  label="Add"
-                  icon="plus"
-                  small
-                  onPress={() => navigate('MemberForm')}
-                />
-              </View>
-            ) : null
-          }
+          rightAction={headerActions}
         />
-      ) : null}
+      ) : (
+        <View style={styles.embeddedBar}>
+          <Text style={styles.embeddedTitle}>{filtered.length} residents</Text>
+          {headerActions}
+        </View>
+      )}
 
       <DevToastBanner
         message={toast?.msg ?? null}
@@ -271,7 +276,7 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
                       label="Edit"
                       small
                       variant="secondary"
-                      onPress={() => navigate('MemberForm', { member: item })}
+                      onPress={() => setFormTarget({ member: item })}
                     />
                     <DevButton
                       label="Move Room"
@@ -281,6 +286,13 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
                         setTargetRoom(r?.roomNumber || '');
                         setMoveMember(item);
                       }}
+                    />
+                    <DevButton
+                      label="Login"
+                      small
+                      variant="secondary"
+                      icon="key"
+                      onPress={() => setCredTarget(item)}
                     />
                     {!isInactive ? (
                       <DevButton
@@ -295,7 +307,7 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
               </DevCard>
             );
           }}
-          ListEmptyComponent={<Text style={styles.empty}>No members found for this tenant.</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>No members found for this property.</Text>}
         />
       )}
 
@@ -344,6 +356,35 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
           </View>
         </View>
       </Modal>
+
+      <DevFormModal
+        visible={formTarget !== null}
+        title={formTarget?.member ? 'Edit Member' : 'Add Member'}
+        onClose={() => setFormTarget(null)}
+      >
+        <DevMemberFormBody
+          key={formTarget?.member?.user_id ?? 'new-member'}
+          existing={formTarget?.member}
+          onSaved={() => {
+            setFormTarget(null);
+            setToast({ msg: 'Member saved to customer_workspaces.', type: 'success' });
+            void loadMembers();
+          }}
+        />
+      </DevFormModal>
+
+      <DevCredentialsModal
+        key={credTarget?.user_id ?? 'none'}
+        visible={credTarget !== null}
+        onClose={() => setCredTarget(null)}
+        tenantId={credTarget?.tenant_id ?? tenantId}
+        defaultEmail={credTarget?.workspace_data?.profile?.email || ''}
+        defaultName={credTarget?.workspace_data?.profile?.fullName || ''}
+        defaultRole="customer"
+        allowedRoles={
+          isPlatformAdmin ? undefined : ['customer', 'tenant_operator', 'support', 'billing']
+        }
+      />
     </View>
   );
 }
@@ -351,6 +392,14 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 14 },
   headActions: { flexDirection: 'row', gap: 6 },
+  embeddedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    gap: 8,
+  },
+  embeddedTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   searchInput: {
     height: 44,
     borderWidth: 1,

@@ -1,21 +1,29 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   fetchTenantCustomerWorkspaces,
   fetchTenantOwnerWorkspaces,
-  fetchUsageMetrics,
+  getTenantById,
+  setTenantSubscription,
 } from '../../services/devPortalService';
-import type { TenantUsage } from '../../types/devPortal';
+import type { Tenant } from '../../types/devPortal';
 import { useDevPortal } from './DevPortalContext';
-import { DevBadge, DevCard, DevPageHeader } from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
-const PLAN_DEFAULTS: Record<string, { rooms: number; users: number; imports: number; price: string }> = {
-  starter: { rooms: 25, users: 50, imports: 1000, price: '₹1,999/mo' },
-  growth: { rooms: 100, users: 250, imports: 10000, price: '₹4,999/mo' },
-  pro: { rooms: 300, users: 1000, imports: 50000, price: '₹9,999/mo' },
-  enterprise: { rooms: 2000, users: 10000, imports: 500000, price: 'Custom' },
-};
+function formatDate(value: string | null): string {
+  if (!value) return 'No expiry';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return 'No expiry';
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function computeAccess(t: Tenant | null): boolean {
+  if (!t) return true;
+  if (!t.subscription_active) return false;
+  if (!t.subscription_expires_at) return true;
+  return new Date(t.subscription_expires_at).getTime() > Date.now();
+}
 
 export default function DevUsageDashboard({
   embedded = false,
@@ -24,102 +32,223 @@ export default function DevUsageDashboard({
   embedded?: boolean;
   initialTab?: 'usage' | 'billing';
 }) {
-  const { activeTenant, session, goBack } = useDevPortal();
-  const [usage, setUsage] = useState<TenantUsage | null>(null);
-  const [liveCounts, setLiveCounts] = useState({ rooms: 0, users: 0, transactions: 0 });
+  const { activeTenant, setActiveTenant, session, goBack, isPlatformAdmin, navigate } = useDevPortal();
+  const [tenant, setTenant] = useState<Tenant | null>(activeTenant);
+  const [counts, setCounts] = useState({ rooms: 0, users: 0, transactions: 0 });
+  const [accessAllowed, setAccessAllowed] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null);
 
-  const tenantId = activeTenant?.id ?? session.tenantId;
-  const plan = activeTenant?.plan ?? 'starter';
-  const limits = PLAN_DEFAULTS[plan] ?? PLAN_DEFAULTS.starter;
+  const tenantId = tenant?.id ?? activeTenant?.id ?? session.tenantId;
 
-  const loadUsage = useCallback(async () => {
-    const [rows, owners, customers] = await Promise.all([
-      fetchUsageMetrics(tenantId).catch(() => []),
+  const load = useCallback(async () => {
+    if (!tenantId) return;
+    const [t, owners, customers] = await Promise.all([
+      getTenantById(tenantId).catch(() => null),
       fetchTenantOwnerWorkspaces(tenantId).catch(() => []),
       fetchTenantCustomerWorkspaces(tenantId).catch(() => []),
     ]);
-    setUsage(rows[0] ?? null);
+    if (t) {
+      setTenant(t);
+      setActiveTenant(t);
+    }
+    setAccessAllowed(computeAccess(t));
     let rooms = 0;
     let transactions = 0;
     for (const ws of owners) {
       rooms += Array.isArray(ws.rooms) ? ws.rooms.length : 0;
       transactions += Array.isArray(ws.transactions) ? ws.transactions.length : 0;
     }
-    setLiveCounts({ rooms, users: owners.length + customers.length, transactions });
-  }, [tenantId]);
+    setCounts({ rooms, users: owners.length + customers.length, transactions });
+  }, [tenantId, setActiveTenant]);
 
   useEffect(() => {
     const t = setTimeout(() => {
-      void loadUsage();
+      void load();
     }, 0);
     return () => clearTimeout(t);
-  }, [loadUsage]);
+  }, [load]);
 
-  const roomsUsed = usage?.rooms_count || liveCounts.rooms;
-  const usersUsed = usage?.users_count || liveCounts.users;
-  const importsUsed = usage?.import_rows_month || 0;
+  const statusBadge = useMemo(() => {
+    if (!tenant) return { label: 'unknown', tone: 'default' as const };
+    if (!tenant.subscription_active) return { label: 'paused', tone: 'danger' as const };
+    if (!accessAllowed) return { label: 'expired', tone: 'danger' as const };
+    return { label: 'active', tone: 'success' as const };
+  }, [tenant, accessAllowed]);
 
-  const renderBar = (label: string, used: number, max: number) => {
-    const pct = Math.min(100, Math.round((used / Math.max(1, max)) * 100));
+  const runAction = useCallback(
+    async (params: { active?: boolean; renewYears?: number; reason: string; success: string }) => {
+      if (!tenantId) return;
+      setBusy(true);
+      try {
+        const updated = await setTenantSubscription({
+          tenantId,
+          active: params.active,
+          renewYears: params.renewYears,
+          reason: params.reason,
+        });
+        setTenant(updated);
+        setActiveTenant(updated);
+        setAccessAllowed(computeAccess(updated));
+        setToast({ msg: params.success, type: 'success' });
+      } catch (err) {
+        setToast({
+          msg: err instanceof Error ? err.message : 'Subscription update failed',
+          type: 'error',
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [tenantId, setActiveTenant]
+  );
+
+  const handleToggle = useCallback(
+    (next: boolean) => {
+      void runAction({
+        active: next,
+        renewYears: next && !accessAllowed ? 1 : undefined,
+        reason: next ? 'Subscription switched on via Developer Portal' : 'Subscription switched off via Developer Portal',
+        success: next ? 'Subscription switched on' : 'Subscription switched off',
+      });
+    },
+    [runAction, accessAllowed]
+  );
+
+  const handleRenew = useCallback(() => {
+    void runAction({
+      renewYears: 1,
+      reason: 'Annual subscription renewed via Developer Portal',
+      success: 'Subscription renewed for 1 year',
+    });
+  }, [runAction]);
+
+  if (!tenantId) {
     return (
-      <View style={styles.meterWrap}>
-        <View style={styles.meterHead}>
-          <Text style={styles.meterLabel}>{label}</Text>
-          <Text style={styles.meterVal}>{used} / {max} ({pct}%)</Text>
-        </View>
-        <View style={styles.track}>
-          <View style={[styles.fill, { width: `${pct}%` }]} />
-        </View>
-      </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+        {!embedded ? (
+          <DevPageHeader title="Subscription" subtitle="Platform Summary" onBack={goBack} />
+        ) : null}
+        <DevCard>
+          <Text style={styles.sectionTitle}>Select a property</Text>
+          <Text style={styles.line}>
+            Pick a property to view or manage its yearly subscription.
+          </Text>
+          <View style={{ height: 10 }} />
+          <DevButton label="Open Properties" icon="layers" onPress={() => navigate('TenantList')} />
+        </DevCard>
+      </ScrollView>
     );
-  };
+  }
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
       {!embedded ? (
         <DevPageHeader
-          title={initialTab === 'billing' ? 'Billing & Plan' : 'Usage & Quotas'}
-          subtitle={activeTenant ? `${activeTenant.name} (${plan.toUpperCase()})` : 'Platform Summary'}
+          title="Subscription"
+          subtitle={tenant ? tenant.name : 'Platform Summary'}
           onBack={goBack}
         />
       ) : null}
 
+      <DevToastBanner
+        message={toast?.msg ?? null}
+        type={toast?.type ?? 'info'}
+        onDismiss={() => setToast(null)}
+      />
+
       <DevCard>
-        <View style={styles.planTop}>
-          <View>
-            <Text style={styles.planName}>{plan.toUpperCase()} Plan</Text>
-            <Text style={styles.planPrice}>{limits.price}</Text>
-          </View>
-          <DevBadge label={activeTenant?.status ?? 'active'} tone="success" />
+        <View style={styles.cardHead}>
+          <Text style={styles.cardHeadTitle}>Yearly Subscription</Text>
+          <DevBadge label={statusBadge.label} tone={statusBadge.tone} />
         </View>
-        {renderBar('Rooms Quota', roomsUsed, usage?.plan_limits?.maxRooms ?? limits.rooms)}
-        {renderBar('Active Users Quota', usersUsed, usage?.plan_limits?.maxUsers ?? limits.users)}
-        {renderBar('Monthly Import Rows', importsUsed, usage?.plan_limits?.maxImportRows ?? limits.imports)}
+
+        <View style={styles.toggleRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.toggleLabel}>Subscription access</Text>
+            <Text style={styles.toggleSub}>
+              {tenant?.subscription_active ? 'Switched on' : 'Switched off'} · Whole property (owner + residents)
+            </Text>
+          </View>
+          <Switch
+            value={Boolean(tenant?.subscription_active)}
+            onValueChange={handleToggle}
+            disabled={!isPlatformAdmin || busy}
+            trackColor={{ false: Palette.border, true: Palette.secondary }}
+            thumbColor={tenant?.subscription_active ? Palette.primary : Palette.surface}
+          />
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>Expires</Text>
+          <Text style={styles.metaValue}>{formatDate(tenant?.subscription_expires_at ?? null)}</Text>
+        </View>
+        <View style={styles.metaRow}>
+          <Text style={styles.metaLabel}>App access</Text>
+          <Text style={[styles.metaValue, { color: accessAllowed ? Palette.status.active.text : Palette.status.overdue.text }]}>
+            {accessAllowed ? 'Granted' : 'Blocked'}
+          </Text>
+        </View>
+
+        {!isPlatformAdmin ? (
+          <Text style={styles.readOnly}>Read-only: platform_admin required to change the subscription.</Text>
+        ) : (
+          <View style={styles.actions}>
+            <DevButton
+              label="Renew +1 Year"
+              icon="calendar"
+              onPress={handleRenew}
+              loading={busy}
+            />
+          </View>
+        )}
       </DevCard>
 
       <DevCard>
-        <Text style={styles.sectionTitle}>Live Activity Counters</Text>
-        <Text style={styles.line}>Transactions Recorded: {usage?.transactions_count || liveCounts.transactions}</Text>
-        <Text style={styles.line}>API Calls (Month): {usage?.api_calls ?? 0}</Text>
-        <Text style={styles.line}>
-          Storage Used: {((usage?.storage_bytes ?? 0) / (1024 * 1024)).toFixed(2)} MB
-        </Text>
+        <Text style={styles.sectionTitle}>Workspace Snapshot</Text>
+        <Text style={styles.line}>Residents & owners: {counts.users}</Text>
+        <Text style={styles.line}>Rooms: {counts.rooms}</Text>
+        <Text style={styles.line}>Transactions recorded: {counts.transactions}</Text>
       </DevCard>
+
+      {initialTab === 'billing' ? (
+        <Text style={styles.footnote}>Billing is handled per yearly subscription cycle.</Text>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 14, paddingBottom: 32 },
-  planTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
-  planName: { fontSize: Typography.fontSize.lg, fontWeight: '800', color: Palette.text },
-  planPrice: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.primary },
-  meterWrap: { marginBottom: 12 },
-  meterHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  meterLabel: { fontSize: Typography.fontSize.sm, fontWeight: '600', color: Palette.text },
-  meterVal: { fontSize: Typography.fontSize.xs, fontWeight: '700', color: Palette.textMuted },
-  track: { height: 8, backgroundColor: Palette.border, borderRadius: Radius.pill, overflow: 'hidden' },
-  fill: { height: '100%', backgroundColor: Palette.primary },
+  cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  cardHeadTitle: { fontSize: Typography.fontSize.lg, fontWeight: '800', color: Palette.text },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Palette.tint,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  toggleLabel: { fontSize: Typography.fontSize.base, fontWeight: '700', color: Palette.text },
+  toggleSub: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, marginTop: 2 },
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.divider,
+  },
+  metaLabel: { fontSize: Typography.fontSize.sm, color: Palette.textMuted, fontWeight: '600' },
+  metaValue: { fontSize: Typography.fontSize.base, color: Palette.text, fontWeight: '700' },
+  readOnly: { fontSize: Typography.fontSize.sm, color: Palette.textMuted, marginTop: 12 },
+  actions: { marginTop: 14, flexDirection: 'row', gap: 10 },
   sectionTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text, marginBottom: 8 },
   line: { fontSize: Typography.fontSize.sm, color: Palette.text, marginBottom: 4 },
+  footnote: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, textAlign: 'center', marginTop: 4 },
 });

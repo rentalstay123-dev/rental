@@ -88,7 +88,7 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
           source: 'dev-auth',
           message: `Access denied for non-dev role: ${role ?? 'unknown'}`,
         });
-        setErrorMsg('Access denied. Elevated developer or tenant admin role required.');
+        setErrorMsg('Access denied. Elevated developer or property admin role required.');
         return;
       }
 
@@ -163,7 +163,7 @@ export default function DevLoginScreen({ onBack, onSuccess }: DevLoginScreenProp
             </View>
             <Text style={styles.title}>Developer Portal</Text>
             <Text style={styles.subtitle}>
-              Restricted access for platform admins, tenant admins, operators, support, and billing.
+              Restricted access for platform admins, property admins, operators, support, and billing.
             </Text>
 
             {errorMsg ? (

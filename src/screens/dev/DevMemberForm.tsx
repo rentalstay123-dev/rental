@@ -1,18 +1,27 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   buildCustomerDataTemplate,
+  createCredentials,
+  fetchTenantOwnerWorkspaces,
+  updateOwnerWorkspaceColumn,
   upsertCustomerWorkspaceRecord,
   type CustomerWorkspaceRecord,
 } from '../../services/devPortalService';
-import { formatRupeeAmount, parseRupeeAmount } from '../../utils/finance';
+import type { RoomItem } from '../../types/appData';
+import { formatRupeeAmount, formatShortDate, parseRupeeAmount } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
 import { DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
-export default function DevMemberForm() {
-  const { activeTenant, session, navParams, goBack } = useDevPortal();
-  const existing = navParams.member as CustomerWorkspaceRecord | undefined;
+export interface DevMemberFormBodyProps {
+  existing?: CustomerWorkspaceRecord;
+  onSaved?: () => void;
+}
+
+export function DevMemberFormBody({ existing, onSaved }: DevMemberFormBodyProps) {
+  const { activeTenant, session } = useDevPortal();
   const wsData = existing?.workspace_data;
 
   const [fullName, setFullName] = useState(wsData?.profile?.fullName ?? '');
@@ -24,7 +33,10 @@ export default function DevMemberForm() {
   const [endDate, setEndDate] = useState(wsData?.leaseInfo?.endDate ?? '');
   const [emergencyName, setEmergencyName] = useState(wsData?.profile?.emergencyContactName ?? '');
   const [emergencyPhone, setEmergencyPhone] = useState(wsData?.profile?.emergencyContactPhone ?? '');
+  const [alertsEnabled, setAlertsEnabled] = useState(wsData?.profile?.alertsEnabled ?? true);
   const [docTitle, setDocTitle] = useState(wsData?.documents?.[0]?.title ?? '');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'error' | 'success' } | null>(null);
 
@@ -42,9 +54,51 @@ export default function DevMemberForm() {
         ? roomNumber.trim()
         : `Room ${roomNumber.trim()}`;
       const formattedRent = formatRupeeAmount(parseRupeeAmount(rent));
-      const targetUserId =
-        existing?.user_id ||
-        (email.trim() ? `member-${email.trim().toLowerCase()}` : `member-${Date.now()}`);
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanPassword = password.trim();
+      const existingUserId = existing?.user_id ?? '';
+
+      if (!existing) {
+        if (!cleanEmail) {
+          setToast({ msg: 'Email is required to create the resident login.', type: 'error' });
+          setSaving(false);
+          return;
+        }
+        if (cleanPassword.length < 6) {
+          setToast({ msg: 'Password must be at least 6 characters.', type: 'error' });
+          setSaving(false);
+          return;
+        }
+      } else if (cleanPassword && cleanPassword.length < 6) {
+        setToast({ msg: 'Password must be at least 6 characters.', type: 'error' });
+        setSaving(false);
+        return;
+      }
+
+      let targetUserId = existingUserId;
+      if (!existing || cleanPassword) {
+        if (!tenantId) {
+          setToast({ msg: 'No property context for the login.', type: 'error' });
+          setSaving(false);
+          return;
+        }
+        if (!cleanEmail) {
+          setToast({ msg: 'Email is required to create the resident login.', type: 'error' });
+          setSaving(false);
+          return;
+        }
+        const cred = await createCredentials({
+          tenantId,
+          email: cleanEmail,
+          password: cleanPassword,
+          role: 'customer',
+          fullName: fullName.trim(),
+        });
+        targetUserId = cred.userId;
+      }
+      if (!targetUserId) {
+        targetUserId = cleanEmail ? `member-${cleanEmail}` : `member-${Date.now()}`;
+      }
 
       const base = existing?.workspace_data
         ? {
@@ -98,6 +152,8 @@ export default function DevMemberForm() {
         ];
       }
 
+      base.profile = { ...base.profile, alertsEnabled };
+
       await upsertCustomerWorkspaceRecord({
         userId: targetUserId,
         tenantId: tenantId ?? null,
@@ -106,8 +162,66 @@ export default function DevMemberForm() {
         action: existing ? 'update_member' : 'create_member',
       });
 
-      setToast({ msg: 'Member saved to customer_workspaces.', type: 'success' });
-      goBack();
+      const wss = await fetchTenantOwnerWorkspaces(tenantId).catch(() => []);
+      const ownerWs = wss[0];
+      if (ownerWs) {
+        const rooms: RoomItem[] = ownerWs.rooms || [];
+        const memberId = `res-${targetUserId}`;
+        const roomMember = {
+          id: memberId,
+          name: fullName.trim(),
+          role: 'Primary Resident',
+          phone: phone.trim(),
+        };
+        const roomIdx = rooms.findIndex(
+          (r) => r.roomNumber.trim().toLowerCase() === normalizedRoom.trim().toLowerCase()
+        );
+        let nextRooms: RoomItem[];
+        if (roomIdx >= 0) {
+          nextRooms = rooms.map((r, i) => {
+            if (i !== roomIdx) return r;
+            const others = r.members.filter(
+              (m) => m.id !== memberId && m.name !== roomMember.name
+            );
+            return {
+              ...r,
+              status: 'Occupied',
+              monthlyRent: formattedRent,
+              joinedDate: r.joinedDate ?? formatShortDate(new Date()),
+              bookingType: r.bookingType ?? 'Family',
+              members: [roomMember, ...others],
+            };
+          });
+        } else {
+          const floor = 'Floor 1';
+          nextRooms = [
+            ...rooms,
+            {
+              id: `room-${Date.now()}`,
+              roomNumber: normalizedRoom,
+              floor,
+              wing: floor,
+              type: '1 BHK',
+              monthlyRent: formattedRent,
+              depositAmount: formattedRent,
+              status: 'Occupied',
+              joinedDate: formatShortDate(new Date()),
+              bookingType: 'Family',
+              members: [roomMember],
+            },
+          ];
+        }
+        await updateOwnerWorkspaceColumn({
+          ownerUserId: ownerWs.user_id,
+          tenantId: tenantId ?? null,
+          column: 'rooms',
+          value: nextRooms,
+          actor: { uid: session.uid, role: session.role },
+          action: existing ? 'update_member_room' : 'create_member_room',
+        });
+      }
+
+      onSaved?.();
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : 'Save failed', type: 'error' });
     } finally {
@@ -116,13 +230,7 @@ export default function DevMemberForm() {
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
-      <DevPageHeader
-        title={existing ? 'Edit Member' : 'Add Member'}
-        subtitle="Maps to customer_workspaces.workspace_data"
-        onBack={goBack}
-      />
-
+    <>
       <DevToastBanner
         message={toast?.msg ?? null}
         type={toast?.type}
@@ -133,8 +241,25 @@ export default function DevMemberForm() {
         <Text style={styles.label}>Full Name *</Text>
         <TextInput style={styles.input} value={fullName} onChangeText={setFullName} placeholder="Resident name" placeholderTextColor={Palette.textMuted} />
 
-        <Text style={styles.label}>Email</Text>
+        <Text style={styles.label}>Email {existing ? '' : '*'}</Text>
         <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="resident@email.com" placeholderTextColor={Palette.textMuted} />
+
+        <Text style={styles.label}>Login Password {existing ? '(leave blank to keep)' : '*'}</Text>
+        <View style={styles.passwordRow}>
+          <TextInput
+            style={[styles.input, styles.passwordInput]}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Min 6 characters"
+            placeholderTextColor={Palette.textMuted}
+          />
+          <TouchableOpacity style={styles.passwordToggle} onPress={() => setShowPassword((v) => !v)}>
+            <Feather name={showPassword ? 'eye-off' : 'eye'} size={18} color={Palette.textMuted} />
+          </TouchableOpacity>
+        </View>
 
         <Text style={styles.label}>Phone</Text>
         <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+91 ..." placeholderTextColor={Palette.textMuted} />
@@ -157,11 +282,42 @@ export default function DevMemberForm() {
         <Text style={styles.label}>Emergency Contact Phone</Text>
         <TextInput style={styles.input} value={emergencyPhone} onChangeText={setEmergencyPhone} keyboardType="phone-pad" placeholder="+91 ..." placeholderTextColor={Palette.textMuted} />
 
+        <Text style={styles.label}>Alerts</Text>
+        <View style={styles.pillRow}>
+          {([true, false] as const).map((val) => (
+            <TouchableOpacity
+              key={String(val)}
+              style={[styles.pill, alertsEnabled === val && styles.pillActive]}
+              onPress={() => setAlertsEnabled(val)}
+            >
+              <Text style={[styles.pillText, alertsEnabled === val && styles.pillTextActive]}>
+                {val ? 'Enabled' : 'Disabled'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <Text style={styles.label}>Document Reference Title (optional)</Text>
         <TextInput style={styles.input} value={docTitle} onChangeText={setDocTitle} placeholder="e.g. Rental Agreement 2026" placeholderTextColor={Palette.textMuted} />
 
         <DevButton label="Save Member" icon="save" loading={saving} onPress={() => void handleSave()} />
       </DevCard>
+    </>
+  );
+}
+
+export default function DevMemberForm() {
+  const { navParams, goBack } = useDevPortal();
+  const existing = navParams.member as CustomerWorkspaceRecord | undefined;
+
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+      <DevPageHeader
+        title={existing ? 'Edit Member' : 'Add Member'}
+        subtitle="Maps to customer_workspaces.workspace_data"
+        onBack={goBack}
+      />
+      <DevMemberFormBody existing={existing} onSaved={goBack} />
     </ScrollView>
   );
 }
@@ -180,4 +336,24 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSize.base,
     marginBottom: 12,
   },
+  passwordRow: { position: 'relative', justifyContent: 'center', marginBottom: 12 },
+  passwordInput: { paddingRight: 44, marginBottom: 0 },
+  passwordToggle: {
+    position: 'absolute',
+    right: 12,
+    height: 44,
+    justifyContent: 'center',
+  },
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  pill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+  },
+  pillActive: { backgroundColor: Palette.primary, borderColor: Palette.primary },
+  pillText: { fontSize: Typography.fontSize.xs, fontWeight: '700', color: Palette.text },
+  pillTextActive: { color: Palette.onPrimary },
 });

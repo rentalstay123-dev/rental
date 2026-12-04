@@ -5,6 +5,7 @@ import {
   compareSemver,
   evaluateFeatureFlag,
   parseCsv,
+  parseRoomsCsvImport,
   serializeCsv,
   validateImportBatch,
   validateImportRow,
@@ -78,4 +79,44 @@ test('role helpers preserve owner/customer contracts and gate dev portal roles',
   assert.equal(isDevPortalRole('support'), true);
   assert.equal(isDevPortalRole('owner'), false);
   assert.equal(isDevPortalRole('customer'), false);
+});
+
+test('parseRoomsCsvImport parses room rows, detects existing rooms, and catches invalid rows', () => {
+  const existing = [
+    {
+      id: 'r-101',
+      roomNumber: 'Room 101',
+      floor: 'Floor 1',
+      wing: 'Floor 1',
+      type: '1 BHK',
+      monthlyRent: '₹10,000',
+      depositAmount: '₹20,000',
+      status: 'Vacant',
+      members: [],
+    },
+  ];
+  const csv = [
+    'Room,Floor,Type,Rent,Deposit,Status,Tenant,Phone',
+    '101,1,1 BHK,12000,25000,Occupied,Rahul Sharma,9876543210',
+    '202,2nd Floor,2 BHK,18500,35000,Vacant,,,',
+    '202,2,2 BHK,18500,35000,Vacant,,,',
+    ',3,1 BHK,10000,20000,Vacant,,,',
+    '303,3,1 BHK,0,20000,Vacant,,,',
+  ].join('\n');
+
+  const result = parseRoomsCsvImport(csv, existing, {
+    existingRoomTypes: ['1 BHK', '2 BHK'],
+  });
+
+  assert.equal(result.totalRows, 5);
+  assert.equal(result.roomsToUpdate.length, 1);
+  assert.equal(result.roomsToUpdate[0].id, 'r-101');
+  assert.equal(result.roomsToUpdate[0].monthlyRent, '₹12,000');
+  assert.equal(result.roomsToUpdate[0].members[0].name, 'Rahul Sharma');
+  assert.equal(result.roomsToAdd.length, 1);
+  assert.equal(result.roomsToAdd[0].roomNumber, 'Room 202');
+  assert.equal(result.roomsToAdd[0].floor, 'Floor 2');
+  assert.equal(result.errors.length, 3);
+  assert.deepEqual(result.discoveredFloors, ['Floor 1', 'Floor 2']);
+  assert.deepEqual(result.discoveredRoomTypes, ['1 BHK', '2 BHK']);
 });

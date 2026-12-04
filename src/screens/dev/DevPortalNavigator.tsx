@@ -3,11 +3,14 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Typography } from '../../constants/theme';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import {
   getTenantById,
   revokeImpersonationSession,
 } from '../../services/devPortalService';
 import type { DevPortalPage, DevSession, Tenant } from '../../types/devPortal';
+import DevSidebar from './DevSidebar';
+import { getVisibleModuleGroups } from './devModules';
 import CustomerDashboard from '../CustomerDashboard';
 import OwnerDashboard from '../OwnerDashboard';
 import DevAuditLog from './DevAuditLog';
@@ -33,7 +36,6 @@ import DevRoomList from './DevRoomList';
 import DevSqlConsole from './DevSqlConsole';
 import DevStaffForm from './DevStaffForm';
 import DevStaffList from './DevStaffList';
-import DevSupportTools from './DevSupportTools';
 import DevTenantDetail from './DevTenantDetail';
 import DevTenantList from './DevTenantList';
 import DevTransactionForm from './DevTransactionForm';
@@ -84,6 +86,9 @@ export default function DevPortalNavigator({
 
   const currentEntry = stack[stack.length - 1];
 
+  const { isLaptop } = useResponsiveLayout();
+  const moduleGroups = useMemo(() => getVisibleModuleGroups(session.role), [session.role]);
+
   const navigate = useCallback((page: DevPortalPage, params: Record<string, unknown> = {}) => {
     onActivity?.();
     setStack((prev) => [...prev, { page, params }]);
@@ -92,6 +97,11 @@ export default function DevPortalNavigator({
   const goBack = useCallback(() => {
     onActivity?.();
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, [onActivity]);
+
+  const navigateRoot = useCallback((page: DevPortalPage, params: Record<string, unknown> = {}) => {
+    onActivity?.();
+    setStack([{ page, params }]);
   }, [onActivity]);
 
   const role = session.role;
@@ -179,8 +189,6 @@ export default function DevPortalNavigator({
         return <DevAuditLog />;
       case 'UsageDashboard':
         return <DevUsageDashboard />;
-      case 'SupportTools':
-        return <DevSupportTools />;
       case 'SqlConsole':
         return <DevSqlConsole />;
       case 'RlsTester':
@@ -219,6 +227,38 @@ export default function DevPortalNavigator({
     );
   }
 
+  if (isLaptop) {
+    const tenantLabel = activeTenant
+      ? activeTenant.name
+      : isPlatformAdmin
+      ? 'All properties'
+      : session.tenantId
+      ? 'Assigned property'
+      : null;
+    return (
+      <DevPortalProvider value={contextValue}>
+        <View style={styles.laptopContainer}>
+          <DevSidebar
+            groups={moduleGroups}
+            activePage={currentEntry.page}
+            onSelect={navigateRoot}
+            onExit={onExitDevMode}
+            roleLabel={session.role}
+            tenantLabel={tenantLabel}
+            tenantSwitcher={isPlatformAdmin}
+            onTenantPress={isPlatformAdmin ? () => navigateRoot('TenantList') : undefined}
+          />
+          <View
+            style={[styles.mainPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
+            onTouchStart={onActivity}
+          >
+            {renderScreen()}
+          </View>
+        </View>
+      </DevPortalProvider>
+    );
+  }
+
   return (
     <DevPortalProvider value={contextValue}>
       <View
@@ -253,6 +293,8 @@ export default function DevPortalNavigator({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Palette.background },
+  laptopContainer: { flex: 1, flexDirection: 'row', backgroundColor: Palette.background },
+  mainPane: { flex: 1, backgroundColor: Palette.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

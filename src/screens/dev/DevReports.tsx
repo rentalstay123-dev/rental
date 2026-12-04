@@ -127,7 +127,7 @@ export default function DevReports() {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
       <DevPageHeader
         title="Financial & Occupancy Reports"
-        subtitle={activeTenant ? activeTenant.name : 'All Tenants'}
+        subtitle={activeTenant ? activeTenant.name : 'All Properties'}
         onBack={goBack}
         rightAction={
           <DevButton

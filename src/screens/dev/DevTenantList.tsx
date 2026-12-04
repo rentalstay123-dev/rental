@@ -15,20 +15,22 @@ import {
   fetchTenantOwnerWorkspaces,
   invokeDevAdmin,
   listTenants,
+  type CredentialsResult,
 } from '../../services/devPortalService';
 import type { Tenant } from '../../types/devPortal';
 import { useDevPortal } from './DevPortalContext';
+import DevCredentialsModal from './DevCredentialsModal';
+import { DevCreateTenantBody } from './DevCreateTenant';
 import {
   DevBadge,
   DevButton,
   DevCard,
+  DevFormModal,
   DevPageHeader,
   DevSkeletonList,
   DevToastBanner,
   DevTypedConfirmModal,
 } from './DevUiPrimitives';
-
-type SortKey = 'created' | 'name' | 'rooms';
 
 export default function DevTenantList() {
   const { setActiveTenant, navigate, goBack, isPlatformAdmin } = useDevPortal();
@@ -36,11 +38,12 @@ export default function DevTenantList() {
   const [countsByTenant, setCountsByTenant] = useState<Record<string, { users: number; rooms: number }>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended' | 'archived'>('all');
-  const [planFilter, setPlanFilter] = useState<'all' | 'starter' | 'growth' | 'pro' | 'enterprise'>('all');
-  const [sortBy, setSortBy] = useState<SortKey>('created');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [pendingBulkAction, setPendingBulkAction] = useState<'active' | 'suspended' | 'archived' | null>(null);
+  const [createModal, setCreateModal] = useState(false);
+  const [ownerCreds, setOwnerCreds] = useState<CredentialsResult | null>(null);
+  const [pendingTenantId, setPendingTenantId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -70,7 +73,7 @@ export default function DevTenantList() {
       setCountsByTenant(map);
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : 'Failed to load tenants',
+        msg: err instanceof Error ? err.message : 'Failed to load properties',
         type: 'error',
       });
     } finally {
@@ -88,19 +91,18 @@ export default function DevTenantList() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tenants
-      .filter((t) => (statusFilter === 'all' ? true : t.status === statusFilter))
-      .filter((t) => (planFilter === 'all' ? true : t.plan === planFilter))
+      .filter((t) =>
+        statusFilter === 'all'
+          ? true
+          : statusFilter === 'active'
+          ? t.status === 'active'
+          : t.status !== 'active'
+      )
       .filter((t) =>
         q ? t.name.toLowerCase().includes(q) || t.slug.toLowerCase().includes(q) : true
       )
-      .sort((a, b) => {
-        if (sortBy === 'name') return a.name.localeCompare(b.name);
-        if (sortBy === 'rooms') {
-          return (countsByTenant[b.id]?.rooms ?? 0) - (countsByTenant[a.id]?.rooms ?? 0);
-        }
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-      });
-  }, [tenants, statusFilter, planFilter, search, sortBy, countsByTenant]);
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }, [tenants, statusFilter, search]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -123,7 +125,7 @@ export default function DevTenantList() {
         reason,
       });
       setSelectedIds(new Set());
-      setToast({ msg: `Updated ${ids.length} tenant(s) to ${targetAction}.`, type: 'success' });
+      setToast({ msg: `Updated ${ids.length} propert${ids.length === 1 ? 'y' : 'ies'} to ${targetAction}.`, type: 'success' });
       await loadData();
     } catch (err) {
       setToast({
@@ -136,7 +138,7 @@ export default function DevTenantList() {
   return (
     <View style={styles.container}>
       <DevPageHeader
-        title="Tenants"
+        title="Properties"
         subtitle={`${filtered.length} properties`}
         onBack={goBack}
         rightAction={
@@ -145,7 +147,7 @@ export default function DevTenantList() {
               label="Create"
               icon="plus"
               small
-              onPress={() => navigate('CreateTenant')}
+              onPress={() => setCreateModal(true)}
             />
           ) : null
         }
@@ -159,14 +161,14 @@ export default function DevTenantList() {
 
       <TextInput
         style={styles.searchInput}
-        placeholder="Search by tenant name or slug..."
+        placeholder="Search by property name or slug..."
         placeholderTextColor={Palette.textMuted}
         value={search}
         onChangeText={setSearch}
       />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterRow}>
-        {(['all', 'active', 'suspended', 'archived'] as const).map((s) => (
+        {(['all', 'active', 'inactive'] as const).map((s) => (
           <TouchableOpacity
             key={s}
             style={[styles.chip, statusFilter === s && styles.chipActive]}
@@ -174,28 +176,6 @@ export default function DevTenantList() {
           >
             <Text style={[styles.chipText, statusFilter === s && styles.chipTextActive]}>
               {s.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
-        {(['all', 'starter', 'growth', 'pro', 'enterprise'] as const).map((p) => (
-          <TouchableOpacity
-            key={`plan-${p}`}
-            style={[styles.chip, planFilter === p && styles.chipActive]}
-            onPress={() => setPlanFilter(p)}
-          >
-            <Text style={[styles.chipText, planFilter === p && styles.chipTextActive]}>
-              {p === 'all' ? 'ALL PLANS' : p.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
-        {(['created', 'name', 'rooms'] as const).map((sk) => (
-          <TouchableOpacity
-            key={`sort-${sk}`}
-            style={[styles.chip, sortBy === sk && styles.chipActive]}
-            onPress={() => setSortBy(sk)}
-          >
-            <Text style={[styles.chipText, sortBy === sk && styles.chipTextActive]}>
-              Sort: {sk}
             </Text>
           </TouchableOpacity>
         ))}
@@ -243,7 +223,7 @@ export default function DevTenantList() {
                   >
                     <Text style={styles.name}>{item.name}</Text>
                     <Text style={styles.slug}>
-                      /{item.slug} · {item.plan.toUpperCase()} · {counts.users} users · {counts.rooms} rooms
+                      /{item.slug} · {counts.users} users · {counts.rooms} rooms
                     </Text>
                     <Text style={styles.date}>
                       Created {new Date(item.created_at).toLocaleDateString()}
@@ -263,17 +243,58 @@ export default function DevTenantList() {
               </DevCard>
             );
           }}
-          ListEmptyComponent={<Text style={styles.empty}>No tenants match your filters.</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>No properties match your filters.</Text>}
         />
       )}
 
       <DevTypedConfirmModal
         visible={pendingBulkAction !== null}
-        title={`Bulk ${pendingBulkAction ?? ''} tenants`}
-        description={`This will update ${selectedIds.size} selected tenant(s) to "${pendingBulkAction}" and write an audit log entry.`}
+        title={`Bulk ${pendingBulkAction ?? ''} properties`}
+        description={`This will update ${selectedIds.size} selected propert${selectedIds.size === 1 ? 'y' : 'ies'} to "${pendingBulkAction}" and write an audit log entry.`}
         confirmKeyword="CONFIRM"
         onCancel={() => setPendingBulkAction(null)}
         onConfirm={(reason) => void handleBulkConfirm(reason)}
+      />
+
+      <DevFormModal
+        visible={createModal}
+        title="Create Property"
+        onClose={() => setCreateModal(false)}
+      >
+        <DevCreateTenantBody
+          onCreated={(t, owner) => {
+            setCreateModal(false);
+            setToast({ msg: `Provisioned ${t.name} & owner workspace.`, type: 'success' });
+            void loadData();
+            if (owner) {
+              setOwnerCreds({
+                ok: true,
+                userId: owner.userId,
+                email: owner.email,
+                role: owner.role,
+                created: owner.created,
+                tempPassword: owner.tempPassword,
+              });
+              setPendingTenantId(t.id);
+            } else {
+              navigate('TenantDetail', { tenantId: t.id });
+            }
+          }}
+        />
+      </DevFormModal>
+
+      <DevCredentialsModal
+        key={ownerCreds ? ownerCreds.email : 'none'}
+        visible={ownerCreds !== null}
+        title="Owner Login Credentials"
+        tenantId={pendingTenantId}
+        initialResult={ownerCreds}
+        onClose={() => {
+          const tid = pendingTenantId;
+          setOwnerCreds(null);
+          setPendingTenantId(null);
+          if (tid) navigate('TenantDetail', { tenantId: tid });
+        }}
       />
     </View>
   );

@@ -25,6 +25,7 @@ import {
 } from '../services/supabaseService';
 import type { UserRole } from '../types/appData';
 import LuvoraLogo from '../components/LuvoraLogo';
+import { DEV_PORTAL_UNLOCK_HOLD_MS } from '../constants/devPortal';
 import { Palette, Radius, Typography } from '../constants/theme';
 
 interface LoginScreenProps {
@@ -280,7 +281,7 @@ export default function LoginScreen({
         >
           {/* Logo & Brand Header (10s long-press unlocks Developer Login) */}
           <View style={styles.headerSection}>
-            <Pressable delayLongPress={10000} onLongPress={onDevPortalUnlock}>
+            <Pressable delayLongPress={DEV_PORTAL_UNLOCK_HOLD_MS} onLongPress={onDevPortalUnlock}>
               <LuvoraLogo size={120} />
             </Pressable>
           </View>
@@ -436,7 +437,6 @@ export default function LoginScreen({
               accessibilityRole="button"
               accessibilityLabel="Developer Login"
             >
-              <Feather name="shield" size={13} color={Palette.primary} />
               <Text style={styles.devPortalEntryText}>Developer Login</Text>
             </TouchableOpacity>
           ) : null}

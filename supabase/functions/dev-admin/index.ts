@@ -78,6 +78,7 @@ Deno.serve(async (req: Request) => {
       .select('tenant_id, role')
       .eq('user_id', callerId)
       .eq('status', 'active')
+      .eq('role', callerRole)
       .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle();
@@ -96,13 +97,37 @@ Deno.serve(async (req: Request) => {
 
     if (action === 'create_tenant') {
       if (!isPlatformAdmin) return jsonResp({ error: 'Forbidden: platform_admin only' }, 403);
-      const { name, slug, plan = 'starter', ownerEmail, logoUrl, brandColor = '#4B0082' } = payload;
-      if (!name || !slug || !ownerEmail) {
-        return jsonResp({ error: 'name, slug, and ownerEmail are required' }, 400);
+      const { name, plan = 'starter', ownerEmail, password, logoUrl, brandColor = '#4B0082' } = payload;
+      if (!name || !ownerEmail) {
+        return jsonResp({ error: 'name and ownerEmail are required' }, 400);
+      }
+      const providedPassword = typeof password === 'string' ? password.trim() : '';
+      if (providedPassword.length < 6) {
+        return jsonResp({ error: 'A password of at least 6 characters is required' }, 400);
+      }
+
+      const baseSlug =
+        String(name)
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48) || 'property';
+      let slug = baseSlug;
+      for (let attempt = 2; ; attempt += 1) {
+        const { data: clash } = await adminClient
+          .from('tenants')
+          .select('id')
+          .eq('slug', slug)
+          .maybeSingle();
+        if (!clash) break;
+        slug = `${baseSlug}-${attempt}`;
       }
 
       // Look up or invite/create owner user
       let ownerUserId: string | null = null;
+      let ownerTempPassword: string | null = null;
+      let ownerCreated = false;
       const { data: existingUsers } = await adminClient.auth.admin.listUsers({ perPage: 200 });
       const existing = existingUsers?.users?.find(
         (u: { email?: string; id: string }) =>
@@ -110,16 +135,22 @@ Deno.serve(async (req: Request) => {
       );
       if (existing) {
         ownerUserId = existing.id;
+        const { error: updErr } = await adminClient.auth.admin.updateUserById(ownerUserId, {
+          password: providedPassword,
+        });
+        if (updErr) throw updErr;
+        ownerTempPassword = providedPassword;
       } else {
-        const tempPassword = crypto.randomUUID() + 'Aa1!';
         const { data: createdUser, error: createErr } = await adminClient.auth.admin.createUser({
           email: String(ownerEmail).trim(),
-          password: tempPassword,
+          password: providedPassword,
           email_confirm: true,
           user_metadata: { role: 'owner', propertyName: name },
         });
         if (createErr) throw createErr;
         ownerUserId = createdUser.user?.id ?? null;
+        ownerTempPassword = providedPassword;
+        ownerCreated = true;
       }
 
       const { data: tenant, error: tenantErr } = await adminClient
@@ -132,6 +163,8 @@ Deno.serve(async (req: Request) => {
           owner_user_id: ownerUserId,
           logo_url: logoUrl ?? null,
           brand_color: brandColor,
+          subscription_active: true,
+          subscription_expires_at: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
         })
         .select('*')
         .single();
@@ -153,7 +186,7 @@ Deno.serve(async (req: Request) => {
           title: `Welcome to ${tenant.name}`,
           senderName: 'Luvora Platform',
           tag: 'System',
-          message: `Your property workspace (${tenant.slug}) has been provisioned on the ${plan} plan.`,
+          message: `Your property workspace (${tenant.slug}) has been provisioned.`,
           time: 'Just now',
           createdAt: Date.now(),
           isRead: false,
@@ -192,7 +225,19 @@ Deno.serve(async (req: Request) => {
         request_id: requestId,
       });
 
-      return jsonResp({ ok: true, tenant });
+      return jsonResp({
+        ok: true,
+        tenant,
+        owner: ownerUserId
+          ? {
+              email: String(ownerEmail).trim().toLowerCase(),
+              userId: ownerUserId,
+              role: 'tenant_admin',
+              created: ownerCreated,
+              tempPassword: ownerTempPassword,
+            }
+          : null,
+      });
     }
 
     if (action === 'bulk_tenant_status') {
@@ -228,12 +273,25 @@ Deno.serve(async (req: Request) => {
         return jsonResp({ error: 'Forbidden' }, 403);
       }
       const { targetUserId, newRole, reason = 'Role updated via Developer Portal' } = payload;
+      const assignableRoles = ['owner', 'customer', 'tenant_operator', 'support', 'billing'];
+      const platformAssignableRoles = [...assignableRoles, 'tenant_admin'];
       if (!targetUserId || !newRole) return jsonResp({ error: 'targetUserId and newRole are required' }, 400);
-      if (!isPlatformAdmin && newRole === 'platform_admin') {
-        return jsonResp({ error: 'Only platform_admin can grant platform_admin role' }, 403);
+      if (!(isPlatformAdmin ? platformAssignableRoles : assignableRoles).includes(newRole)) {
+        return jsonResp({ error: 'Role cannot be assigned by this caller' }, 403);
       }
       if (!targetTenantId && !isPlatformAdmin) {
         return jsonResp({ error: 'No tenant context' }, 400);
+      }
+      if (!isPlatformAdmin) {
+        const { data: otherMemberships } = await adminClient
+          .from('tenant_members')
+          .select('tenant_id')
+          .eq('user_id', targetUserId)
+          .eq('status', 'active')
+          .neq('tenant_id', targetTenantId);
+        if (otherMemberships?.length) {
+          return jsonResp({ error: 'Target user belongs to another tenant; platform admin required' }, 403);
+        }
       }
 
       const { data: beforeRole } = await adminClient
@@ -271,6 +329,294 @@ Deno.serve(async (req: Request) => {
         reason,
         before_data: beforeRole,
         after_data: { user_id: targetUserId, role: newRole },
+        request_id: requestId,
+      });
+
+      return jsonResp({ ok: true });
+    }
+
+    if (action === 'create_credentials') {
+      if (!isPlatformAdmin && callerRole !== 'tenant_admin') {
+        return jsonResp({ error: 'Forbidden' }, 403);
+      }
+      const {
+        email: rawEmail,
+        role,
+        password: rawPassword,
+        fullName = '',
+        reason = 'Credentials created via Developer Portal',
+      } = payload;
+      const assignableRoles = ['owner', 'customer', 'tenant_operator', 'support', 'billing'];
+      const platformAssignableRoles = [...assignableRoles, 'tenant_admin'];
+      const email = String(rawEmail ?? '').trim().toLowerCase();
+      if (!email || !role) return jsonResp({ error: 'email and role are required' }, 400);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        return jsonResp({ error: 'Please enter a valid email address' }, 400);
+      }
+      const password = typeof rawPassword === 'string' ? rawPassword.trim() : '';
+      if (password.length < 6) {
+        return jsonResp({ error: 'A password of at least 6 characters is required' }, 400);
+      }
+      if (!(isPlatformAdmin ? platformAssignableRoles : assignableRoles).includes(role)) {
+        return jsonResp({ error: 'Role cannot be assigned by this caller' }, 403);
+      }
+      if (!targetTenantId) return jsonResp({ error: 'No tenant context' }, 400);
+
+      let userId: string | null = null;
+      let tempPassword: string | null = null;
+      let created = false;
+
+      const { data: existingUsers } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
+      const existing = existingUsers?.users?.find(
+        (u: { email?: string; id: string }) => (u.email || '').toLowerCase() === email
+      );
+      if (existing) {
+        userId = existing.id;
+        const { error: updErr } = await adminClient.auth.admin.updateUserById(userId, {
+          password,
+        });
+        if (updErr) throw updErr;
+        tempPassword = password;
+      } else {
+        const { data: createdUser, error: createErr } = await adminClient.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { role, fullName, tenantId: targetTenantId },
+        });
+        if (createErr) throw createErr;
+        userId = createdUser.user?.id ?? null;
+        tempPassword = password;
+        created = true;
+      }
+      if (!userId) return jsonResp({ error: 'Could not resolve user account' }, 500);
+
+      const { data: beforeRole } = await adminClient
+        .from('user_roles')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      await adminClient.from('user_roles').upsert({
+        user_id: userId,
+        role,
+        updated_at: new Date().toISOString(),
+      });
+
+      await adminClient.from('tenant_members').upsert(
+        {
+          tenant_id: targetTenantId,
+          user_id: userId,
+          role,
+          status: 'active',
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'tenant_id,user_id' }
+      );
+
+      if (role === 'customer') {
+        const { data: existingCw } = await adminClient
+          .from('customer_workspaces')
+          .select('user_id')
+          .eq('user_id', userId)
+          .maybeSingle();
+        if (!existingCw) {
+          await adminClient.from('customer_workspaces').upsert({
+            user_id: userId,
+            tenant_id: targetTenantId,
+            workspace_data: {
+              profile: { fullName, email, phone: '', roomNumber: 'Unassigned' },
+            },
+            initialized: true,
+            updated_at: new Date().toISOString(),
+          });
+        }
+      }
+
+      await adminClient.from('audit_log').insert({
+        tenant_id: targetTenantId,
+        actor_user_id: callerId,
+        actor_role: callerRole,
+        action: 'create_credentials',
+        entity_type: 'user_roles',
+        entity_id: userId,
+        reason,
+        before_data: beforeRole,
+        after_data: { email, role, created, fullName },
+        request_id: requestId,
+      });
+
+      return jsonResp({ ok: true, userId, email, role, created, tempPassword });
+    }
+
+    if (action === 'tenant_summary') {
+      if (!targetTenantId) return jsonResp({ error: 'tenantId is required' }, 400);
+
+      const { data: memberRows, error: memErr } = await adminClient
+        .from('tenant_members')
+        .select('id, user_id, role, status, created_at')
+        .eq('tenant_id', targetTenantId)
+        .order('created_at', { ascending: true });
+      if (memErr) throw memErr;
+
+      const memberUserIds = new Set(
+        (memberRows ?? []).map((m: { user_id: string }) => m.user_id)
+      );
+      const { data: userList } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
+      const userMap = new Map<string, { email: string | null; fullName: string | null }>();
+      for (const u of userList?.users ?? []) {
+        if (!memberUserIds.has(u.id)) continue;
+        const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+        const fullName =
+          (typeof meta.fullName === 'string' && meta.fullName) ||
+          (typeof meta.displayName === 'string' && meta.displayName) ||
+          (typeof meta.name === 'string' && meta.name) ||
+          null;
+        userMap.set(u.id, { email: u.email ?? null, fullName });
+      }
+
+      const members = (memberRows ?? []).map(
+        (m: { id: string; user_id: string; role: string; status: string; created_at: string }) => {
+          const info = userMap.get(m.user_id);
+          return {
+            id: m.id,
+            user_id: m.user_id,
+            role: m.role,
+            status: m.status,
+            email: info?.email ?? null,
+            full_name: info?.fullName ?? null,
+            created_at: m.created_at,
+          };
+        }
+      );
+
+      const { count: ownerWorkspaces } = await adminClient
+        .from('workspaces')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('tenant_id', targetTenantId);
+      const { count: customerWorkspaces } = await adminClient
+        .from('customer_workspaces')
+        .select('user_id', { count: 'exact', head: true })
+        .eq('tenant_id', targetTenantId);
+
+      return jsonResp({
+        ok: true,
+        members,
+        counts: {
+          members: members.length,
+          residents: members.filter((m) => m.role === 'customer').length,
+          ownerWorkspaces: ownerWorkspaces ?? 0,
+          customerWorkspaces: customerWorkspaces ?? 0,
+        },
+      });
+    }
+
+    if (action === 'list_owner_workspaces') {
+      let query = adminClient
+        .from('workspaces')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (targetTenantId) {
+        query = query.eq('tenant_id', targetTenantId);
+      } else if (!isPlatformAdmin) {
+        return jsonResp({ error: 'tenantId is required' }, 400);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      return jsonResp({ ok: true, workspaces: data ?? [] });
+    }
+
+    if (action === 'list_customer_workspaces') {
+      let query = adminClient
+        .from('customer_workspaces')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (targetTenantId) {
+        query = query.eq('tenant_id', targetTenantId);
+      } else if (!isPlatformAdmin) {
+        return jsonResp({ error: 'tenantId is required' }, 400);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      return jsonResp({ ok: true, workspaces: data ?? [] });
+    }
+
+    if (action === 'update_owner_workspace') {
+      const { ownerUserId, column, value, reason } = payload;
+      const allowedColumns = [
+        'rooms',
+        'staff',
+        'transactions',
+        'deposits',
+        'notifications',
+        'settings',
+        'profile',
+        'rent_records',
+      ];
+      if (!ownerUserId || !allowedColumns.includes(String(column))) {
+        return jsonResp({ error: 'ownerUserId and a valid column are required' }, 400);
+      }
+      if (!targetTenantId && !isPlatformAdmin) {
+        return jsonResp({ error: 'tenantId is required' }, 400);
+      }
+      const { data: ws } = await adminClient
+        .from('workspaces')
+        .select('user_id, tenant_id')
+        .eq('user_id', ownerUserId)
+        .maybeSingle();
+      if (!ws) return jsonResp({ error: 'Workspace not found' }, 404);
+      if (targetTenantId && ws.tenant_id !== targetTenantId) {
+        return jsonResp({ error: 'Workspace does not belong to this property' }, 403);
+      }
+      const updatePayload: Record<string, unknown> = {
+        [String(column)]: value,
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await adminClient
+        .from('workspaces')
+        .update(updatePayload)
+        .eq('user_id', ownerUserId);
+      if (error) throw error;
+
+      await adminClient.from('audit_log').insert({
+        tenant_id: targetTenantId ?? ws.tenant_id ?? null,
+        actor_user_id: callerId,
+        actor_role: callerRole,
+        action: String(payload?.actionName ?? `update_${column}`),
+        entity_type: 'workspaces',
+        entity_id: ownerUserId,
+        reason: reason ?? null,
+        after_data: { column, value },
+        request_id: requestId,
+      });
+
+      return jsonResp({ ok: true });
+    }
+
+    if (action === 'upsert_customer_workspace') {
+      const { userId, workspaceData } = payload;
+      if (!userId || !workspaceData) {
+        return jsonResp({ error: 'userId and workspaceData are required' }, 400);
+      }
+      if (!targetTenantId) {
+        return jsonResp({ error: 'tenantId is required' }, 400);
+      }
+      const { error } = await adminClient.from('customer_workspaces').upsert({
+        user_id: String(userId),
+        tenant_id: targetTenantId,
+        workspace_data: workspaceData,
+        initialized: true,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw error;
+
+      await adminClient.from('audit_log').insert({
+        tenant_id: targetTenantId,
+        actor_user_id: callerId,
+        actor_role: callerRole,
+        action: String(payload?.actionName ?? 'upsert_customer_workspace'),
+        entity_type: 'customer_workspaces',
+        entity_id: String(userId),
         request_id: requestId,
       });
 
@@ -547,6 +893,68 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResp({ ok: true, notifiedWorkspaces: (workspaces ?? []).length });
+    }
+
+    if (action === 'set_subscription') {
+      if (!isPlatformAdmin) return jsonResp({ error: 'Forbidden: platform_admin only' }, 403);
+      if (!targetTenantId) return jsonResp({ error: 'No tenant context' }, 400);
+      const { reason = 'Subscription updated via Developer Portal' } = payload;
+
+      const { data: before } = await adminClient
+        .from('tenants')
+        .select('subscription_active, subscription_expires_at')
+        .eq('id', targetTenantId)
+        .maybeSingle();
+      if (!before) return jsonResp({ error: 'Tenant not found' }, 404);
+
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+
+      if ('active' in payload && typeof payload.active === 'boolean') {
+        patch.subscription_active = payload.active;
+      }
+      if ('expiresAt' in payload) {
+        patch.subscription_expires_at = payload.expiresAt ?? null;
+      }
+      if ('renewYears' in payload && typeof payload.renewYears === 'number' && payload.renewYears > 0) {
+        const current = before.subscription_expires_at
+          ? new Date(before.subscription_expires_at)
+          : new Date();
+        const base = current.getTime() > Date.now() ? current : new Date();
+        const next = new Date(base);
+        next.setFullYear(next.getFullYear() + payload.renewYears);
+        patch.subscription_expires_at = next.toISOString();
+        patch.subscription_active = true;
+      }
+
+      if (Object.keys(patch).length <= 1) {
+        return jsonResp({ error: 'No subscription change supplied' }, 400);
+      }
+
+      const { data: tenant, error: subErr } = await adminClient
+        .from('tenants')
+        .update(patch)
+        .eq('id', targetTenantId)
+        .select('*')
+        .single();
+      if (subErr) throw subErr;
+
+      await adminClient.from('audit_log').insert({
+        tenant_id: targetTenantId,
+        actor_user_id: callerId,
+        actor_role: callerRole,
+        action: 'set_subscription',
+        entity_type: 'tenants',
+        entity_id: targetTenantId,
+        reason,
+        before_data: before,
+        after_data: {
+          subscription_active: tenant.subscription_active,
+          subscription_expires_at: tenant.subscription_expires_at,
+        },
+        request_id: requestId,
+      });
+
+      return jsonResp({ ok: true, tenant });
     }
 
     return jsonResp({ error: `Unknown action: ${action}` }, 400);

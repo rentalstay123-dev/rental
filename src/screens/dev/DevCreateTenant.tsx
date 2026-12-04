@@ -1,31 +1,57 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
-import { invokeDevAdmin } from '../../services/devPortalService';
-import type { Tenant, TenantPlan } from '../../types/devPortal';
+import { invokeDevAdmin, type CredentialsResult, type OwnerCredentials } from '../../services/devPortalService';
+import type { Tenant } from '../../types/devPortal';
+import DevCredentialsModal from './DevCredentialsModal';
 import { useDevPortal } from './DevPortalContext';
 import { DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
-export default function DevCreateTenant() {
-  const { setActiveTenant, navigate, goBack, isPlatformAdmin } = useDevPortal();
+function toCredResult(owner: OwnerCredentials | null): CredentialsResult | null {
+  if (!owner) return null;
+  return {
+    ok: true,
+    userId: owner.userId,
+    email: owner.email,
+    role: owner.role,
+    created: owner.created,
+    tempPassword: owner.tempPassword,
+  };
+}
+
+export function DevCreateTenantBody({
+  onCreated,
+}: {
+  onCreated?: (tenant: Tenant, owner: OwnerCredentials | null) => void;
+} = {}) {
+  const { setActiveTenant, navigate, isPlatformAdmin } = useDevPortal();
   const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [plan, setPlan] = useState<TenantPlan>('starter');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
-  const [brandColor, setBrandColor] = useState('#4B0082');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'error' | 'success' } | null>(null);
+  const [createdTenant, setCreatedTenant] = useState<Tenant | null>(null);
+  const [ownerCreds, setOwnerCreds] = useState<CredentialsResult | null>(null);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const handlePickLogo = async () => {
     try {
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.7,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.5,
+        base64: true,
       });
-      if (!res.canceled && res.assets?.[0]?.uri) {
-        setLogoUrl(res.assets[0].uri);
+      const asset = res.assets?.[0];
+      if (!res.canceled && asset) {
+        const dataUri = asset.base64
+          ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+          : asset.uri;
+        if (dataUri) setLogoUrl(dataUri);
       }
     } catch {
       setToast({ msg: 'Could not open image picker.', type: 'error' });
@@ -34,35 +60,43 @@ export default function DevCreateTenant() {
 
   const handleSubmit = async () => {
     if (!isPlatformAdmin) {
-      setToast({ msg: 'Only platform admins can create tenants.', type: 'error' });
+      setToast({ msg: 'Only platform admins can create properties.', type: 'error' });
       return;
     }
     const cleanName = name.trim();
-    const cleanSlug =
-      slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-') ||
-      cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    if (!cleanName || !cleanSlug || !ownerEmail.trim()) {
-      setToast({ msg: 'Name, slug, and owner email are required.', type: 'error' });
+    if (!cleanName || !ownerEmail.trim()) {
+      setToast({ msg: 'Name and owner email are required.', type: 'error' });
+      return;
+    }
+    if (password.trim().length < 6) {
+      setToast({ msg: 'Owner password must be at least 6 characters.', type: 'error' });
       return;
     }
 
     setLoading(true);
     setToast(null);
     try {
-      const res = await invokeDevAdmin<{ ok: boolean; tenant: Tenant }>('create_tenant', {
+      const res = await invokeDevAdmin<{
+        ok: boolean;
+        tenant: Tenant;
+        owner: OwnerCredentials | null;
+      }>('create_tenant', {
         name: cleanName,
-        slug: cleanSlug,
-        plan,
         ownerEmail: ownerEmail.trim(),
-        logoUrl: logoUrl.trim() || null,
-        brandColor: brandColor.trim() || '#4B0082',
+        password: password.trim(),
+        logoUrl: logoUrl || null,
       });
       setActiveTenant(res.tenant);
-      setToast({ msg: `Provisioned ${res.tenant.name} & owner workspace.`, type: 'success' });
-      navigate('TenantDetail', { tenantId: res.tenant.id });
+      if (onCreated) {
+        onCreated(res.tenant, res.owner ?? null);
+      } else {
+        setCreatedTenant(res.tenant);
+        setOwnerCreds(toCredResult(res.owner ?? null));
+        setToast({ msg: `Provisioned ${res.tenant.name} & owner workspace.`, type: 'success' });
+      }
     } catch (err) {
       setToast({
-        msg: err instanceof Error ? err.message : 'Failed to provision tenant.',
+        msg: err instanceof Error ? err.message : 'Failed to provision property.',
         type: 'error',
       });
     } finally {
@@ -71,13 +105,7 @@ export default function DevCreateTenant() {
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
-      <DevPageHeader
-        title="Create Tenant"
-        subtitle="Provision property, owner account, workspace & welcome notice"
-        onBack={goBack}
-      />
-
+    <>
       <DevToastBanner
         message={toast?.msg ?? null}
         type={toast?.type}
@@ -91,38 +119,8 @@ export default function DevCreateTenant() {
           placeholder="e.g. Emerald Towers"
           placeholderTextColor={Palette.textMuted}
           value={name}
-          onChangeText={(v) => {
-            setName(v);
-            if (!slug) {
-              setSlug(v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
-            }
-          }}
+          onChangeText={setName}
         />
-
-        <Text style={styles.label}>Slug (unique identifier)</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="emerald-towers"
-          placeholderTextColor={Palette.textMuted}
-          autoCapitalize="none"
-          value={slug}
-          onChangeText={setSlug}
-        />
-
-        <Text style={styles.label}>Plan</Text>
-        <View style={styles.planRow}>
-          {(['starter', 'growth', 'pro', 'enterprise'] as const).map((p) => (
-            <TouchableOpacity
-              key={p}
-              style={[styles.planPill, plan === p && styles.planPillActive]}
-              onPress={() => setPlan(p)}
-            >
-              <Text style={[styles.planText, plan === p && styles.planTextActive]}>
-                {p.toUpperCase()}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
 
         <Text style={styles.label}>Owner Email</Text>
         <TextInput
@@ -135,35 +133,86 @@ export default function DevCreateTenant() {
           onChangeText={setOwnerEmail}
         />
 
-        <Text style={styles.label}>Logo URL (optional)</Text>
-        <View style={styles.logoRow}>
+        <Text style={styles.label}>Owner Password</Text>
+        <View style={styles.passwordRow}>
           <TextInput
-            style={[styles.input, { flex: 1, marginBottom: 0 }]}
-            placeholder="https://... or pick image"
+            style={[styles.input, styles.passwordInput]}
+            placeholder="Min 6 characters"
             placeholderTextColor={Palette.textMuted}
+            secureTextEntry={!showPassword}
             autoCapitalize="none"
-            value={logoUrl}
-            onChangeText={setLogoUrl}
+            autoCorrect={false}
+            value={password}
+            onChangeText={setPassword}
           />
-          <DevButton label="Pick" small variant="secondary" icon="image" onPress={() => void handlePickLogo()} />
+          <TouchableOpacity
+            style={styles.passwordToggle}
+            onPress={() => setShowPassword((v) => !v)}
+          >
+            <Feather name={showPassword ? 'eye-off' : 'eye'} size={18} color={Palette.textMuted} />
+          </TouchableOpacity>
         </View>
 
-        <Text style={[styles.label, { marginTop: 12 }]}>Brand Color</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="#4B0082"
-          placeholderTextColor={Palette.textMuted}
-          value={brandColor}
-          onChangeText={setBrandColor}
-        />
+        <Text style={styles.label}>Logo</Text>
+        <View style={styles.logoRow}>
+          <View style={styles.logoPreview}>
+            {logoUrl ? (
+              <Image source={{ uri: logoUrl }} style={styles.logoImage} resizeMode="cover" />
+            ) : (
+              <Text style={styles.logoPlaceholder}>No logo</Text>
+            )}
+          </View>
+          <View style={styles.logoButtons}>
+            <DevButton
+              label={logoUrl ? 'Change Image' : 'Upload Image'}
+              small
+              variant="secondary"
+              icon="image"
+              onPress={() => void handlePickLogo()}
+            />
+            {logoUrl ? (
+              <DevButton label="Remove" small variant="ghost" onPress={() => setLogoUrl('')} />
+            ) : null}
+          </View>
+        </View>
 
         <DevButton
-          label="Provision Tenant & Workspace"
+          label="Provision Property & Workspace"
           icon="check"
           loading={loading}
           onPress={() => void handleSubmit()}
         />
       </DevCard>
+
+      {!onCreated ? (
+        <DevCredentialsModal
+          key={ownerCreds ? ownerCreds.email : 'none'}
+          visible={ownerCreds !== null}
+          title="Owner Login Credentials"
+          tenantId={createdTenant?.id}
+          initialResult={ownerCreds}
+          onClose={() => {
+            const tid = createdTenant?.id;
+            setOwnerCreds(null);
+            setCreatedTenant(null);
+            if (tid) navigate('TenantDetail', { tenantId: tid });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export default function DevCreateTenant() {
+  const { goBack } = useDevPortal();
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+      <DevPageHeader
+        title="Create Property"
+        subtitle="Provision property, owner account, workspace & welcome notice"
+        onBack={goBack}
+      />
+      <DevCreateTenantBody />
     </ScrollView>
   );
 }
@@ -187,17 +236,27 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSize.base,
     marginBottom: 14,
   },
-  planRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
-  planPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
+  passwordRow: { position: 'relative', justifyContent: 'center', marginBottom: 14 },
+  passwordInput: { paddingRight: 44, marginBottom: 0 },
+  passwordToggle: {
+    position: 'absolute',
+    right: 12,
+    height: 44,
+    justifyContent: 'center',
+  },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  logoPreview: {
+    width: 64,
+    height: 64,
+    borderRadius: Radius.sm,
     borderWidth: 1,
     borderColor: Palette.border,
     backgroundColor: Palette.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  planPillActive: { backgroundColor: Palette.primary, borderColor: Palette.primary },
-  planText: { fontSize: Typography.fontSize.xs, fontWeight: '700', color: Palette.text },
-  planTextActive: { color: Palette.onPrimary },
-  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logoImage: { width: '100%', height: '100%' },
+  logoPlaceholder: { fontSize: Typography.fontSize.xs, color: Palette.textMuted },
+  logoButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flex: 1 },
 });

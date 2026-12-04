@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, TouchableOpacity, Pressable } from 'react-nativ
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LuvoraLogo from '../components/LuvoraLogo';
+import { DEV_PORTAL_UNLOCK_HOLD_MS } from '../constants/devPortal';
 import { Palette, Radius, Typography } from '../constants/theme';
 
 interface MaintenanceScreenProps {
@@ -23,7 +24,7 @@ export default function MaintenanceScreen({
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]}>
-      <Pressable delayLongPress={10000} onLongPress={onDevPortalUnlock}>
+      <Pressable delayLongPress={DEV_PORTAL_UNLOCK_HOLD_MS} onLongPress={onDevPortalUnlock}>
         <LuvoraLogo size={100} />
       </Pressable>
 

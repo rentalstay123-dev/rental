@@ -122,7 +122,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
           },
         },
         { uid: session.uid, role: session.role },
-        'Updated tenant config, maintenance & version policy'
+        'Updated property config, maintenance & version policy'
       );
       setActiveTenant(updated);
 
@@ -153,7 +153,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
         ).catch(() => {});
       }
 
-      setToast({ msg: 'Tenant settings & update rules saved.', type: 'success' });
+      setToast({ msg: 'Property settings & update rules saved.', type: 'success' });
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : 'Save failed', type: 'error' });
     } finally {
@@ -230,7 +230,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
       <DevCard>
-        <Text style={styles.cardTitle}>Tenant Settings & Branding</Text>
+        <Text style={styles.cardTitle}>Property Settings & Branding</Text>
         <Text style={styles.label}>Currency</Text>
         <TextInput style={styles.input} value={currency} onChangeText={setCurrency} />
         <Text style={styles.label}>Timezone</Text>
@@ -312,7 +312,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
       </DevCard>
 
       <DevCard>
-        <Text style={styles.cardTitle}>Feature Flags (Global & Per-Tenant)</Text>
+        <Text style={styles.cardTitle}>Feature Flags (Global & Per-Property)</Text>
         {canAdminConfig ? (
           <View style={styles.flagAddRow}>
             <TextInput
@@ -337,7 +337,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
             <View style={{ flex: 1 }}>
               <Text style={styles.flagKey}>{f.key}</Text>
               <Text style={styles.flagMeta}>
-                {f.tenant_id ? 'Tenant Override' : 'Global'} · Rollout {f.rollout_pct}%
+                {f.tenant_id ? 'Property Override' : 'Global'} · Rollout {f.rollout_pct}%
               </Text>
             </View>
             <DevBadge label={f.enabled ? 'ON' : 'OFF'} tone={f.enabled ? 'success' : 'default'} />

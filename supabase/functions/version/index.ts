@@ -96,10 +96,14 @@ Deno.serve(async (req: Request) => {
       }
     );
   } catch (err) {
+    const message =
+      err instanceof Error
+        ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : String(err);
     return new Response(
-      JSON.stringify({
-        error: err instanceof Error ? err.message : 'Failed to resolve version config',
-      }),
+      JSON.stringify({ error: message }),
       {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },

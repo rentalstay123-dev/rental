@@ -158,6 +158,7 @@ export interface WorkspaceSettings {
   lateFee: string;
   autoReminder: boolean;
   maintenanceNotify: boolean;
+  houseRules?: PropertyRule[];
 }
 
 export type StaffStatus = 'Active' | 'On Leave';

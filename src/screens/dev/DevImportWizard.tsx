@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   createAndRunImportJob,
+  listTenants,
   subscribeImportJob,
   updateTenantConfig,
 } from '../../services/devPortalService';
-import type { ImportEntityType, ImportFormat, ImportJob } from '../../types/devPortal';
+import type { ImportEntityType, ImportFormat, ImportJob, Tenant } from '../../types/devPortal';
 import {
   autoDetectColumnMapping,
   ENTITY_TARGET_FIELDS,
@@ -18,11 +19,15 @@ import { useDevPortal } from './DevPortalContext';
 import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
 export default function DevImportWizard({ embedded = false }: { embedded?: boolean }) {
-  const { activeTenant, setActiveTenant, session, navParams, goBack } = useDevPortal();
+  const { activeTenant, setActiveTenant, session, navParams, goBack, isPlatformAdmin } =
+    useDevPortal();
   const initialEntity = (navParams.entityType as ImportEntityType | undefined) ?? 'rooms';
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [entityType, setEntityType] = useState<ImportEntityType>(initialEntity);
+  const [defaultPassword, setDefaultPassword] = useState(
+    initialEntity === 'staff' ? 'Staff@123' : 'Resident@123'
+  );
   const [fileName, setFileName] = useState('');
   const [format, setFormat] = useState<ImportFormat>('csv');
   const [rawText, setRawText] = useState('');
@@ -34,7 +39,28 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
   const [running, setRunning] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
-  const tenantId = activeTenant?.id ?? session.tenantId;
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [pickedTenantId, setPickedTenantId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isPlatformAdmin) return;
+    let alive = true;
+    void listTenants()
+      .then((list) => {
+        if (alive) setTenants(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isPlatformAdmin]);
+
+  const selectedTenantId = pickedTenantId ?? activeTenant?.id ?? session.tenantId ?? null;
+
+  const selectedTenant =
+    tenants.find((t) => t.id === selectedTenantId) ??
+    (activeTenant && activeTenant.id === selectedTenantId ? activeTenant : null);
+  const tenantId = selectedTenant?.id ?? selectedTenantId;
 
   useEffect(() => {
     if (!activeJob?.id) return;
@@ -42,6 +68,11 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
       setActiveJob(updated);
     });
   }, [activeJob?.id]);
+
+  const handleEntityChange = (e: ImportEntityType) => {
+    setEntityType(e);
+    setDefaultPassword(e === 'staff' ? 'Staff@123' : 'Resident@123');
+  };
 
   const handlePickFile = async () => {
     try {
@@ -70,7 +101,7 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
         setHeaders([]);
         setRows([]);
         setToast({
-          msg: 'XLSX file staged. Edge worker will parse all sheets; click Next to review mapping.',
+          msg: 'XLSX file staged. The worker will parse the first sheet; click Next to continue.',
           type: 'success',
         });
         setStep(2);
@@ -100,15 +131,15 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
   };
 
   const handleSaveTemplate = async () => {
-    if (!activeTenant) return;
+    if (!selectedTenant) return;
     try {
       const updated = await updateTenantConfig(
-        activeTenant.id,
+        selectedTenant.id,
         {
           config: {
-            ...(activeTenant.config ?? {}),
+            ...(selectedTenant.config ?? {}),
             importTemplates: {
-              ...(activeTenant.config?.importTemplates ?? {}),
+              ...(selectedTenant.config?.importTemplates ?? {}),
               [entityType]: mapping,
             },
           },
@@ -127,7 +158,12 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
 
   const handleConfirmImport = async () => {
     if (!tenantId) {
-      setToast({ msg: 'Select a tenant first.', type: 'error' });
+      setToast({ msg: 'Select a property first.', type: 'error' });
+      return;
+    }
+    const needsLogin = entityType === 'members' || entityType === 'staff';
+    if (needsLogin && defaultPassword.trim().length < 6) {
+      setToast({ msg: 'Default login password must be at least 6 characters.', type: 'error' });
       return;
     }
     setRunning(true);
@@ -141,6 +177,7 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
         fileContent: rawBlob ?? rawText,
         columnMapping: mapping,
         totalRows: rows.length,
+        options: needsLogin ? { defaultPassword: defaultPassword.trim() } : {},
       });
       setActiveJob(job);
       setStep(4);
@@ -168,6 +205,39 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
       ) : null}
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
+      {isPlatformAdmin ? (
+        <DevCard>
+          <Text style={styles.cardTitle}>Target Apartment</Text>
+          {tenants.length === 0 ? (
+            <Text style={styles.meta}>Loading apartments…</Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tenantRow}>
+              {tenants.map((t) => (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[styles.chip, selectedTenantId === t.id && styles.chipActive]}
+                  onPress={() => {
+                    setPickedTenantId(t.id);
+                    setActiveTenant(t);
+                  }}
+                >
+                  <Text
+                    style={[styles.chipText, selectedTenantId === t.id && styles.chipTextActive]}
+                  >
+                    {t.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+          <Text style={styles.meta}>
+            {selectedTenant
+              ? `Importing into ${selectedTenant.name} (/${selectedTenant.slug})`
+              : 'Select the apartment to import into.'}
+          </Text>
+        </DevCard>
+      ) : null}
+
       {step === 1 ? (
         <DevCard>
           <Text style={styles.cardTitle}>1. Choose Entity & File (CSV / XLSX / JSON)</Text>
@@ -176,12 +246,30 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
               <TouchableOpacity
                 key={e}
                 style={[styles.chip, entityType === e && styles.chipActive]}
-                onPress={() => setEntityType(e)}
+                onPress={() => handleEntityChange(e)}
               >
                 <Text style={[styles.chipText, entityType === e && styles.chipTextActive]}>{e}</Text>
               </TouchableOpacity>
             ))}
           </View>
+          {entityType === 'members' || entityType === 'staff' ? (
+            <View style={styles.mapRow}>
+              <Text style={styles.mapTarget}>Default login password</Text>
+              <TextInput
+                style={styles.input}
+                value={defaultPassword}
+                onChangeText={setDefaultPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Min 6 characters"
+                placeholderTextColor={Palette.textMuted}
+              />
+              <Text style={styles.meta}>
+                Used when a row has no password column. Imports create real {entityType === 'members' ? 'resident' : 'staff'} logins and sync into the property.
+              </Text>
+            </View>
+          ) : null}
           <DevButton label="Select File via Picker" icon="file-plus" onPress={() => void handlePickFile()} />
         </DevCard>
       ) : null}
@@ -231,7 +319,11 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
             <View key={r.rowNumber} style={styles.previewRow}>
               <Text style={styles.previewNum}>#{r.rowNumber}</Text>
               <Text style={styles.previewVal} numberOfLines={1}>
-                {JSON.stringify(r.mapped)}
+                {JSON.stringify(
+                  Object.fromEntries(
+                    Object.entries(r.mapped).filter(([key]) => !/password/i.test(key))
+                  )
+                )}
               </Text>
               <DevBadge label={r.valid ? 'OK' : r.errors[0] || 'Error'} tone={r.valid ? 'success' : 'danger'} />
             </View>
@@ -260,6 +352,12 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
           {activeJob.errors_csv_path ? (
             <Text style={styles.meta}>Error CSV stored at: {activeJob.errors_csv_path}</Text>
           ) : null}
+          {Array.isArray(activeJob.summary?.credentials) &&
+          (activeJob.summary.credentials as unknown[]).length > 0 ? (
+            <Text style={styles.meta}>
+              {(activeJob.summary.credentials as unknown[]).length} login(s) created or updated — set with the default/row password.
+            </Text>
+          ) : null}
           <DevButton label="Start Another Import" variant="secondary" onPress={() => setStep(1)} />
         </DevCard>
       ) : null}
@@ -271,6 +369,7 @@ const styles = StyleSheet.create({
   content: { padding: 14, paddingBottom: 32 },
   cardTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text, marginBottom: 12 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  tenantRow: { flexGrow: 0, marginBottom: 8 },
   chip: {
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -285,6 +384,17 @@ const styles = StyleSheet.create({
   chipTextActive: { color: Palette.onPrimary },
   mapRow: { marginBottom: 12 },
   mapTarget: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.text, marginBottom: 6 },
+  input: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    backgroundColor: Palette.background,
+    color: Palette.text,
+    fontSize: Typography.fontSize.base,
+    marginBottom: 8,
+  },
   navBtns: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
   summaryText: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.primary, marginBottom: 10 },
   previewRow: {

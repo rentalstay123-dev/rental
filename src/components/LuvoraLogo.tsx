@@ -17,11 +17,13 @@ export default function LuvoraLogo({
 
   return (
     <View style={styles.container}>
-      <Image
-        source={require('../../assets/logo-squircle.png')}
-        style={{ width: iconSize, height: iconSize }}
-        resizeMode="contain"
-      />
+      <View pointerEvents="none" style={{ width: iconSize, height: iconSize }}>
+        <Image
+          source={require('../../assets/logo-squircle.png')}
+          style={{ width: iconSize, height: iconSize }}
+          resizeMode="contain"
+        />
+      </View>
       {showText && (
         <Text style={[styles.brandTitle, { color: textColor }]}>
           Luvora
@@ -35,6 +37,7 @@ const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
+    userSelect: 'none',
   },
   brandTitle: {
     fontSize: Typography.fontSize.hero,

@@ -36,6 +36,8 @@ export interface Tenant {
   maintenance_mode: boolean;
   maintenance_message: string | null;
   maintenance_until: string | null;
+  subscription_active: boolean;
+  subscription_expires_at: string | null;
   min_app_version_ios: string;
   min_app_version_android: string;
   min_app_version_web: string;
@@ -101,6 +103,7 @@ export interface ImportJob {
   success_rows: number;
   error_rows: number;
   column_mapping: Record<string, string>;
+  options: Record<string, unknown>;
   errors_csv_path: string | null;
   summary: Record<string, unknown>;
   idempotency_key: string | null;
@@ -194,6 +197,9 @@ export interface AppRuntimeConfig {
   forceUpdate: boolean;
   updateAvailable: boolean;
   updateUrl: string | null;
+  subscriptionActive: boolean;
+  subscriptionExpiresAt: string | null;
+  accessAllowed: boolean;
 }
 
 export interface DevSession {
@@ -231,7 +237,6 @@ export type DevPortalPage =
   | 'ConfigEditor'
   | 'AuditLog'
   | 'UsageDashboard'
-  | 'SupportTools'
   | 'SqlConsole'
   | 'RlsTester'
   | 'FlagPlayground'

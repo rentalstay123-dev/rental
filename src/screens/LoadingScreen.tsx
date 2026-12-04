@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import LuvoraLogo from '../components/LuvoraLogo';
+import { DEV_PORTAL_UNLOCK_HOLD_MS } from '../constants/devPortal';
 import { Palette, Radius, Typography } from '../constants/theme';
 
 interface LoadingScreenProps {
@@ -96,7 +97,7 @@ export default function LoadingScreen({
         ]}
       >
         {/* Luvora House Emblem & Wordmark (10s long-press unlocks Developer Login) */}
-        <Pressable delayLongPress={10000} onLongPress={onDevPortalUnlock}>
+        <Pressable delayLongPress={DEV_PORTAL_UNLOCK_HOLD_MS} onLongPress={onDevPortalUnlock}>
           <LuvoraLogo size={140} />
         </Pressable>
 

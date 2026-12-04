@@ -3,24 +3,37 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   fetchTenantOwnerWorkspaces,
+  fetchTenantSummary,
   getTenantById,
   listTenantMembers,
 } from '../../services/devPortalService';
 import type { Tenant, TenantMember } from '../../types/devPortal';
+import type { TenantSummary } from '../../services/devPortalService';
 import DevAuditLog from './DevAuditLog';
 import DevConfigEditor from './DevConfigEditor';
+import DevCredentialsModal from './DevCredentialsModal';
 import DevDataBrowser from './DevDataBrowser';
+import DevDepositList from './DevDepositList';
 import DevExportWizard from './DevExportWizard';
 import DevFlagPlayground from './DevFlagPlayground';
 import DevImportWizard from './DevImportWizard';
 import DevMemberList from './DevMemberList';
 import { useDevPortal } from './DevPortalContext';
+import DevPolicyEditor from './DevPolicyEditor';
+import DevRoomList from './DevRoomList';
+import DevStaffList from './DevStaffList';
+import DevTransactionList from './DevTransactionList';
 import DevUsageDashboard from './DevUsageDashboard';
 import { DevBadge, DevButton, DevCard, DevPageHeader } from './DevUiPrimitives';
 
 const DETAIL_TABS = [
   'Overview',
   'Members',
+  'Rooms',
+  'Staff',
+  'Transactions',
+  'Deposits',
+  'Rules',
   'Workspaces',
   'Data Browser',
   'Config',
@@ -29,28 +42,30 @@ const DETAIL_TABS = [
   'Exports',
   'Audit',
   'Usage',
-  'Billing',
 ] as const;
 
 type DetailTab = (typeof DETAIL_TABS)[number];
 
 export default function DevTenantDetail() {
-  const { activeTenant, setActiveTenant, navParams, navigate, goBack, session } = useDevPortal();
+  const { activeTenant, setActiveTenant, navParams, navigate, goBack, session, isPlatformAdmin } = useDevPortal();
   const [activeTab, setActiveTab] = useState<DetailTab>('Overview');
   const [tenant, setTenant] = useState<Tenant | null>(activeTenant);
   const [membersCount, setMembersCount] = useState(0);
   const [workspaces, setWorkspaces] = useState<{ user_id: string; rooms: unknown[]; staff: unknown[]; transactions: unknown[] }[]>([]);
   const [members, setMembers] = useState<TenantMember[]>([]);
+  const [summary, setSummary] = useState<TenantSummary | null>(null);
+  const [credModal, setCredModal] = useState(false);
 
   const targetId = (navParams.tenantId as string | undefined) || activeTenant?.id || session.tenantId;
 
   useEffect(() => {
     if (!targetId) return;
     void (async () => {
-      const [t, mems, wss] = await Promise.all([
+      const [t, mems, wss, sum] = await Promise.all([
         getTenantById(targetId).catch(() => null),
         listTenantMembers(targetId).catch(() => []),
         fetchTenantOwnerWorkspaces(targetId).catch(() => []),
+        fetchTenantSummary(targetId).catch(() => null),
       ]);
       if (t) {
         setTenant(t);
@@ -58,6 +73,7 @@ export default function DevTenantDetail() {
       }
       setMembers(mems);
       setMembersCount(mems.length);
+      setSummary(sum);
       setWorkspaces(
         wss.map((w) => ({
           user_id: w.user_id,
@@ -73,6 +89,16 @@ export default function DevTenantDetail() {
     switch (activeTab) {
       case 'Members':
         return <DevMemberList embedded />;
+      case 'Rooms':
+        return <DevRoomList embedded />;
+      case 'Staff':
+        return <DevStaffList embedded />;
+      case 'Transactions':
+        return <DevTransactionList embedded />;
+      case 'Deposits':
+        return <DevDepositList embedded />;
+      case 'Rules':
+        return <DevPolicyEditor embedded />;
       case 'Workspaces':
         return (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14 }}>
@@ -90,7 +116,7 @@ export default function DevTenantDetail() {
                 </View>
               </DevCard>
             ))}
-            {workspaces.length === 0 ? <Text style={styles.empty}>No workspaces linked to this tenant.</Text> : null}
+            {workspaces.length === 0 ? <Text style={styles.empty}>No workspaces linked to this property.</Text> : null}
           </ScrollView>
         );
       case 'Data Browser':
@@ -106,8 +132,7 @@ export default function DevTenantDetail() {
       case 'Audit':
         return <DevAuditLog embedded />;
       case 'Usage':
-      case 'Billing':
-        return <DevUsageDashboard embedded initialTab={activeTab === 'Billing' ? 'billing' : 'usage'} />;
+        return <DevUsageDashboard embedded />;
       case 'Overview':
       default:
         return (
@@ -115,27 +140,70 @@ export default function DevTenantDetail() {
             <DevCard>
               <View style={styles.ovHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.ovTitle}>{tenant?.name ?? 'Tenant'}</Text>
+                  <Text style={styles.ovTitle}>{tenant?.name ?? 'Property'}</Text>
                   <Text style={styles.ovSub}>Slug: {tenant?.slug} · ID: {tenant?.id}</Text>
                 </View>
                 <DevBadge label={tenant?.status ?? 'active'} tone="success" />
               </View>
-              <Text style={styles.ovLine}>Plan: {tenant?.plan?.toUpperCase()}</Text>
               <Text style={styles.ovLine}>Currency: {tenant?.currency} · Timezone: {tenant?.timezone}</Text>
               <Text style={styles.ovLine}>Maintenance Mode: {tenant?.maintenance_mode ? 'ENABLED' : 'OFF'}</Text>
               <Text style={styles.ovLine}>Force Update: {tenant?.force_update ? 'ENABLED' : 'OFF'}</Text>
-              <Text style={styles.ovLine}>Tenant Members: {membersCount} · Owner Workspaces: {workspaces.length}</Text>
+              <Text style={styles.ovLine}>
+                Subscription: {tenant?.subscription_active ? 'ON' : 'OFF'} · Expires{' '}
+                {tenant?.subscription_expires_at
+                  ? new Date(tenant.subscription_expires_at).toLocaleDateString()
+                  : 'N/A'}
+              </Text>
+              <Text style={styles.ovLine}>
+                Members: {summary?.counts.members ?? membersCount} · Residents:{' '}
+                {summary?.counts.residents ?? 0} · Owner Workspaces:{' '}
+                {summary?.counts.ownerWorkspaces ?? workspaces.length} · Resident Workspaces:{' '}
+                {summary?.counts.customerWorkspaces ?? 0}
+              </Text>
             </DevCard>
 
             <DevCard>
-              <Text style={styles.sectionTitle}>Tenant Members & Roles</Text>
-              {members.map((m) => (
-                <View key={m.id} style={styles.memberRow}>
-                  <Text style={styles.memberUid} numberOfLines={1}>{m.user_id}</Text>
-                  <DevBadge label={m.role} tone="primary" />
-                </View>
-              ))}
-              {members.length === 0 ? <Text style={styles.empty}>No tenant_members rows yet.</Text> : null}
+              <Text style={styles.sectionTitle}>Members & Roles</Text>
+              {(summary?.members.length ? summary.members : members).map((m) => {
+                const email =
+                  'email' in m ? (m.email as string | null) : null;
+                const fullName =
+                  'full_name' in m ? (m.full_name as string | null) : null;
+                const status = 'status' in m ? (m.status as string) : 'active';
+                return (
+                  <View key={m.id} style={styles.memberRow}>
+                    <View style={styles.memberInfo}>
+                      <Text style={styles.memberName} numberOfLines={1}>
+                        {fullName || email || 'Unnamed user'}
+                      </Text>
+                      <Text style={styles.memberMeta} numberOfLines={1}>
+                        {email || m.user_id}
+                        {status !== 'active' ? ` · ${status}` : ''}
+                      </Text>
+                    </View>
+                    <DevBadge label={m.role} tone="primary" />
+                  </View>
+                );
+              })}
+              {members.length === 0 && !summary?.members.length ? (
+                <Text style={styles.empty}>No members yet.</Text>
+              ) : null}
+            </DevCard>
+
+            <DevCard>
+              <Text style={styles.sectionTitle}>Login Credentials</Text>
+              <Text style={styles.ovLine}>
+                Create sign-in credentials for the owner, staff, or residents, then share the
+                email and password you set.
+              </Text>
+              <View style={styles.quickRow}>
+                <DevButton
+                  label="Create Login"
+                  icon="key"
+                  small
+                  onPress={() => setCredModal(true)}
+                />
+              </View>
             </DevCard>
           </ScrollView>
         );
@@ -146,8 +214,8 @@ export default function DevTenantDetail() {
     <View style={styles.container}>
       <View style={styles.topPad}>
         <DevPageHeader
-          title={tenant?.name ?? 'Tenant Detail'}
-          subtitle={tenant ? `/${tenant.slug} · ${tenant.plan}` : undefined}
+          title={tenant?.name ?? 'Property Detail'}
+          subtitle={tenant ? `/${tenant.slug}` : undefined}
           onBack={goBack}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar}>
@@ -166,6 +234,18 @@ export default function DevTenantDetail() {
         </ScrollView>
       </View>
       <View style={{ flex: 1 }}>{renderTabBody()}</View>
+
+      <DevCredentialsModal
+        key={credModal ? 'open' : 'closed'}
+        visible={credModal}
+        onClose={() => setCredModal(false)}
+        tenantId={tenant?.id ?? targetId}
+        allowedRoles={
+          isPlatformAdmin
+            ? undefined
+            : ['tenant_operator', 'customer', 'support', 'billing']
+        }
+      />
     </View>
   );
 }
@@ -195,12 +275,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: Palette.divider,
     gap: 8,
   },
-  memberUid: { flex: 1, fontSize: Typography.fontSize.sm, color: Palette.text },
+  memberInfo: { flex: 1 },
+  memberName: { fontSize: Typography.fontSize.sm, fontWeight: '700', color: Palette.text },
+  memberMeta: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, marginTop: 2 },
   wsTitle: { fontSize: Typography.fontSize.md, fontWeight: '700', color: Palette.text },
   wsMeta: { fontSize: Typography.fontSize.sm, color: Palette.textMuted, marginTop: 4, marginBottom: 10 },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

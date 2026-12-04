@@ -857,6 +857,43 @@ export async function fetchUserRole(uid: string): Promise<UserRole | null> {
   return null;
 }
 
+/**
+ * Resolves the workspace owner (property) that a tenant-scoped staff user should
+ * view. Staff (tenant_operator/support/billing) do not own a workspace row, so we
+ * map their active tenant membership to the tenant's owner workspace.
+ */
+export async function resolveWorkspaceOwnerId(uid: string): Promise<string | null> {
+  try {
+    const { data: memberships } = await supabase
+      .from('tenant_members')
+      .select('tenant_id')
+      .eq('user_id', uid)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true })
+      .limit(1);
+    const tenantId = memberships?.[0]?.tenant_id;
+    if (!tenantId) return null;
+
+    const { data: tenants } = await supabase
+      .from('tenants')
+      .select('owner_user_id')
+      .eq('id', tenantId)
+      .limit(1);
+    const ownerUserId = tenants?.[0]?.owner_user_id;
+    if (ownerUserId) return ownerUserId;
+
+    const { data: ownerRows } = await supabase
+      .from('workspaces')
+      .select('user_id')
+      .eq('tenant_id', tenantId)
+      .eq('role', 'owner')
+      .limit(1);
+    return ownerRows?.[0]?.user_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function initializeCustomerProfile(
   uid: string,
   info: { email: string; fullName?: string; roomNumber?: string; propertyName?: string }

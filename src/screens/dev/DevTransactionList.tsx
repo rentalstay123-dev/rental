@@ -28,7 +28,7 @@ import {
   DevTypedConfirmModal,
 } from './DevUiPrimitives';
 
-export default function DevTransactionList() {
+export default function DevTransactionList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, setActiveTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
@@ -119,37 +119,46 @@ export default function DevTransactionList() {
     await Share.share({ message: csv, title: 'transactions.csv' });
   };
 
+  const headerActions = (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      <DevButton label="CSV" small variant="secondary" icon="download" onPress={() => void handleExportCsv()} />
+      {canWriteOps ? (
+        <>
+          <DevButton
+            label="Import"
+            small
+            variant="secondary"
+            icon="upload"
+            onPress={() => navigate('ImportWizard', { entityType: 'transactions' })}
+          />
+          <DevButton
+            label="Add"
+            small
+            icon="plus"
+            onPress={() =>
+              navigate('TransactionForm', { ownerUserId: ownerWs?.user_id, transactions })
+            }
+          />
+        </>
+      ) : null}
+    </View>
+  );
+
   return (
     <View style={styles.container}>
-      <DevPageHeader
-        title="Transactions"
-        subtitle={`${filtered.length} records`}
-        onBack={goBack}
-        rightAction={
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <DevButton label="CSV" small variant="secondary" icon="download" onPress={() => void handleExportCsv()} />
-            {canWriteOps ? (
-              <>
-                <DevButton
-                  label="Import"
-                  small
-                  variant="secondary"
-                  icon="upload"
-                  onPress={() => navigate('ImportWizard', { entityType: 'transactions' })}
-                />
-                <DevButton
-                  label="Add"
-                  small
-                  icon="plus"
-                  onPress={() =>
-                    navigate('TransactionForm', { ownerUserId: ownerWs?.user_id, transactions })
-                  }
-                />
-              </>
-            ) : null}
-          </View>
-        }
-      />
+      {!embedded ? (
+        <DevPageHeader
+          title="Transactions"
+          subtitle={`${filtered.length} records`}
+          onBack={goBack}
+          rightAction={headerActions}
+        />
+      ) : (
+        <View style={styles.embeddedBar}>
+          <Text style={styles.embeddedTitle}>{filtered.length} transactions</Text>
+          {headerActions}
+        </View>
+      )}
 
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
@@ -272,6 +281,14 @@ export default function DevTransactionList() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 14 },
+  embeddedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  embeddedTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   filterInputs: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   input: {
     height: 42,

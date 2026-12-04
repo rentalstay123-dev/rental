@@ -4,7 +4,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { supabase, getSupabaseAuthErrorMessage } from './src/config/supabase';
-import { fetchUserRole, purgeLegacyMockStorage } from './src/services/supabaseService';
+import {
+  fetchUserRole,
+  purgeLegacyMockStorage,
+  resolveWorkspaceOwnerId,
+} from './src/services/supabaseService';
 import {
   APP_VERSION,
   clearDevSession,
@@ -28,6 +32,7 @@ import OwnerDashboard from './src/screens/OwnerDashboard';
 import CustomerDashboard from './src/screens/CustomerDashboard';
 import MaintenanceScreen from './src/screens/MaintenanceScreen';
 import ForceUpdateScreen from './src/screens/ForceUpdateScreen';
+import SubscriptionLockedScreen from './src/screens/SubscriptionLockedScreen';
 import UpdateAvailableBanner from './src/components/UpdateAvailableBanner';
 import DevLoginScreen from './src/screens/dev/DevLoginScreen';
 import DevPortalNavigator from './src/screens/dev/DevPortalNavigator';
@@ -41,13 +46,17 @@ interface AuthenticatedUser {
 
 const SPLASH_MIN_MS = 900;
 
+const TENANT_SCOPED_ROLES: UserRole[] = ['tenant_operator', 'support', 'billing'];
+
 export default function App() {
   const [isSplashDone, setIsSplashDone] = useState(false);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const [workspaceOwnerId, setWorkspaceOwnerId] = useState<string | null>(null);
   const [devPortalUnlocked, setDevPortalUnlocked] = useState(false);
   const [showDevLogin, setShowDevLogin] = useState(false);
   const [devSession, setDevSession] = useState<DevSession | null>(null);
+  const [devSessionReady, setDevSessionReady] = useState(false);
   const [runtimeConfig, setRuntimeConfig] = useState<AppRuntimeConfig>({
     tenantId: null,
     tenantSlug: null,
@@ -59,6 +68,9 @@ export default function App() {
     forceUpdate: false,
     updateAvailable: false,
     updateUrl: null,
+    subscriptionActive: true,
+    subscriptionExpiresAt: null,
+    accessAllowed: true,
   });
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
@@ -72,18 +84,37 @@ export default function App() {
     setGlobalMaintenanceState(cfg.maintenanceMode, cfg.maintenanceMessage);
   }, []);
 
+  const applyAuthenticatedUser = useCallback(async (user: AuthenticatedUser) => {
+    let effectiveWorkspaceId = user.uid;
+    if (TENANT_SCOPED_ROLES.includes(user.role)) {
+      const resolved = await resolveWorkspaceOwnerId(user.uid);
+      if (resolved) effectiveWorkspaceId = resolved;
+    }
+    setWorkspaceOwnerId(effectiveWorkspaceId);
+    setCurrentUser(user);
+  }, []);
+
   useEffect(() => {
-    void purgeLegacyMockStorage();
-    void isDevPortalUnlocked().then((unlocked) => {
-      if (unlocked) setDevPortalUnlocked(true);
-    });
-    void loadDevSession().then((session) => {
-      if (session) {
-        setDevSession(session);
-        setDevPortalUnlocked(true);
+    let cancelled = false;
+    void (async () => {
+      try {
+        await purgeLegacyMockStorage();
+        const unlocked = await isDevPortalUnlocked();
+        const session = await loadDevSession();
+        if (cancelled) return;
+        if (unlocked) setDevPortalUnlocked(true);
+        if (session) {
+          setDevSession(session);
+          setDevPortalUnlocked(true);
+        }
+      } finally {
+        if (!cancelled) setDevSessionReady(true);
       }
-    });
+    })();
     void refreshRuntimeConfig();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshRuntimeConfig]);
 
   // Auto-lock dev portal & dev mode after 30 min inactivity
@@ -161,7 +192,7 @@ export default function App() {
             (supabaseUser.user_metadata?.displayName as string | undefined) ||
             (supabaseUser.user_metadata?.full_name as string | undefined);
 
-          setCurrentUser({
+          await applyAuthenticatedUser({
             uid,
             email: supabaseUser.email ?? '',
             displayName: metadataName,
@@ -179,7 +210,7 @@ export default function App() {
       isCancelled = true;
       authListener?.subscription?.unsubscribe();
     };
-  }, [refreshRuntimeConfig]);
+  }, [refreshRuntimeConfig, applyAuthenticatedUser]);
 
   useEffect(() => {
     const splashTimer = setTimeout(() => setIsSplashDone(true), SPLASH_MIN_MS);
@@ -216,6 +247,7 @@ export default function App() {
       explicitRoleRef.current = null;
       authHoldRef.current = false;
       await supabase.auth.signOut().catch(() => {});
+      setWorkspaceOwnerId(null);
       setCurrentUser(null);
     } catch (error) {
       Alert.alert(
@@ -238,7 +270,7 @@ export default function App() {
     [runtimeConfig, updateBannerDismissed]
   );
 
-  if (!isSplashDone || !isAuthReady) {
+  if (!isSplashDone || !isAuthReady || !devSessionReady) {
     return (
       <SafeAreaProvider>
         <StatusBar style="dark" />
@@ -304,6 +336,20 @@ export default function App() {
     );
   }
 
+  if (!runtimeConfig.accessAllowed) {
+    return (
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <SubscriptionLockedScreen
+          active={runtimeConfig.subscriptionActive}
+          expiresAt={runtimeConfig.subscriptionExpiresAt}
+          onRetry={() => void refreshRuntimeConfig()}
+          onDevPortalUnlock={handleDevPortalUnlock}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <AppRuntimeProvider value={runtimeContextValue}>
@@ -326,8 +372,8 @@ export default function App() {
             />
           ) : (
             <OwnerDashboard
-              key={`owner-${currentUser.uid}`}
-              uid={currentUser.uid}
+              key={`owner-${workspaceOwnerId ?? currentUser.uid}`}
+              uid={workspaceOwnerId ?? currentUser.uid}
               userEmail={currentUser.email}
               userName={currentUser.displayName}
               onLogout={handleLogout}
@@ -340,7 +386,7 @@ export default function App() {
             }}
             onLoginSuccess={(user) => {
               explicitRoleRef.current = { uid: user.uid, role: user.role };
-              setCurrentUser({
+              void applyAuthenticatedUser({
                 uid: user.uid,
                 email: user.email,
                 displayName: user.displayName,

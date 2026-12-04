@@ -135,7 +135,7 @@ export default function DevRequestList() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Assign Staff Member</Text>
             {staffNames.length === 0 ? (
-              <Text style={styles.meta}>No staff found in this tenant workspace.</Text>
+              <Text style={styles.meta}>No staff found in this property workspace.</Text>
             ) : (
               staffNames.map((name) => (
                 <TouchableOpacity

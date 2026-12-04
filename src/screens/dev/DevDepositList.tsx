@@ -18,7 +18,7 @@ import {
   DevToastBanner,
 } from './DevUiPrimitives';
 
-export default function DevDepositList() {
+export default function DevDepositList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [deposits, setDeposits] = useState<Record<string, RoomDepositOverride>>({});
@@ -105,38 +105,45 @@ export default function DevDepositList() {
 
   const entries = Object.entries(deposits);
 
+  const headerActions = canWriteOps ? (
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      <DevButton
+        label="Import"
+        small
+        variant="secondary"
+        icon="upload"
+        onPress={() => navigate('ImportWizard', { entityType: 'deposits' })}
+      />
+      <DevButton
+        label="Record"
+        small
+        icon="plus"
+        onPress={() => {
+          setRoomNumber('Room 101');
+          setAmount('25000');
+          setDeductAmount('0');
+          setNote('');
+          setModalOpen(true);
+        }}
+      />
+    </View>
+  ) : null;
+
   return (
     <View style={styles.container}>
-      <DevPageHeader
-        title="Security Deposits"
-        subtitle={`${entries.length} room deposit records`}
-        onBack={goBack}
-        rightAction={
-          canWriteOps ? (
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <DevButton
-                label="Import"
-                small
-                variant="secondary"
-                icon="upload"
-                onPress={() => navigate('ImportWizard', { entityType: 'deposits' })}
-              />
-              <DevButton
-                label="Record"
-                small
-                icon="plus"
-                onPress={() => {
-                  setRoomNumber('Room 101');
-                  setAmount('25000');
-                  setDeductAmount('0');
-                  setNote('');
-                  setModalOpen(true);
-                }}
-              />
-            </View>
-          ) : null
-        }
-      />
+      {!embedded ? (
+        <DevPageHeader
+          title="Security Deposits"
+          subtitle={`${entries.length} room deposit records`}
+          onBack={goBack}
+          rightAction={headerActions}
+        />
+      ) : (
+        <View style={styles.embeddedBar}>
+          <Text style={styles.embeddedTitle}>{entries.length} deposits</Text>
+          {headerActions}
+        </View>
+      )}
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
       {loading ? (
@@ -203,6 +210,14 @@ export default function DevDepositList() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 14 },
+  embeddedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+    gap: 8,
+  },
+  embeddedTitle: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   title: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   meta: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, marginTop: 2 },
