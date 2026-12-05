@@ -5,7 +5,6 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Switch,
   TextInput,
   Modal,
@@ -14,6 +13,8 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { SettingsPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   DEFAULT_ROOM_TYPE_FINANCIALS,
@@ -107,6 +108,7 @@ export default function SettingsView({
     upsertSingleRoom,
     removeRoom,
     settings: ctxSettings,
+    isInitialLoading,
     updateSettings,
     clearAllWorkspaceData,
     refreshWorkspace,
@@ -139,6 +141,7 @@ export default function SettingsView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const [draftRentCycleDay, setDraftRentCycleDay] = useState<string | null>(null);
   const [draftGracePeriod, setDraftGracePeriod] = useState<string | null>(null);
@@ -750,7 +753,7 @@ export default function SettingsView({
   return (
     <KeyboardAvoidingView
       style={styles.outerScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -792,6 +795,11 @@ export default function SettingsView({
               </Text>
             </TouchableOpacity>
           </View>
+
+          {showSkeleton ? (
+            <SettingsPageSkeleton />
+          ) : (
+            <>
 
           {statusNotice ? (
             <View style={styles.noticeBanner}>
@@ -1201,6 +1209,8 @@ export default function SettingsView({
               <Feather name="trash-2" size={Typography.iconSize.sm} color={Palette.status.overdue.text} />
             </TouchableOpacity>
           </View>
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -1208,18 +1218,18 @@ export default function SettingsView({
       <Modal
         visible={isFloorModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setIsFloorModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsFloorModalVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsFloorModalVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingFloorOriginal ? 'Rename Floor' : 'Add Floor'}
@@ -1370,25 +1380,27 @@ export default function SettingsView({
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Add / Edit Unit Modal */}
       <Modal
         visible={isRoomModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setIsRoomModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsRoomModalVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsRoomModalVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingRoomId ? 'Edit Unit' : 'Add New Unit'}
@@ -1617,25 +1629,27 @@ export default function SettingsView({
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Add / Edit Maintenance Reason Modal */}
       <Modal
         visible={isReasonModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setIsReasonModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsReasonModalVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsReasonModalVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingReasonOriginal ? 'Edit Maintenance Reason' : 'Add Maintenance Reason'}
@@ -1675,25 +1689,27 @@ export default function SettingsView({
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Add / Edit Room Type Modal */}
       <Modal
         visible={isRoomTypeModalVisible}
         transparent
+        statusBarTranslucent
         animationType="slide"
         onRequestClose={() => setIsRoomTypeModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsRoomTypeModalVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsRoomTypeModalVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingRoomTypeOriginal ? 'Edit Room Type' : 'Add Room Type'}
@@ -1760,7 +1776,9 @@ export default function SettingsView({
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Cross-platform Confirmation Modal */}

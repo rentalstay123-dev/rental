@@ -10,11 +10,11 @@ import {
   TouchableWithoutFeedback,
   RefreshControl,
   KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import type {
   PaymentMode,
   PaymentRecord,
@@ -252,6 +252,7 @@ export default function RentView({
 }: RentViewProps) {
   const {
     rentList: rooms,
+    isInitialLoading,
     recordRentPayment,
     refreshWorkspace,
   } = useAppData();
@@ -288,6 +289,7 @@ export default function RentView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const selectedRoom = rooms.find((r) => r.id === selectedRoomId) ?? null;
 
@@ -590,7 +592,7 @@ export default function RentView({
     return (
       <View style={styles.outerScreen}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
           style={styles.scrollView}
         >
           <ScrollView
@@ -1080,6 +1082,10 @@ export default function RentView({
             <Text style={styles.headerTitle}>Rent</Text>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showSummaryCard showChips count={4} />
+          ) : (
+            <>
           {/* Search Bar */}
           <View style={styles.searchBarBox}>
             <Feather name="search" size={Typography.iconSize.sm} color={Palette.primary} />
@@ -1284,6 +1290,8 @@ export default function RentView({
                 </View>
               );
             })
+          )}
+            </>
           )}
         </View>
       </ScrollView>

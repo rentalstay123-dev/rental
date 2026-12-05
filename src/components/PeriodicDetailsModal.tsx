@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Typography } from '../constants/theme';
 import { useAppData } from '../context/AppDataContext';
 import { formatRupeeAmount, MONTHS_SHORT, parseRupeeAmount } from '../utils/finance';
+import { ReportsPageSkeleton, useShimmerGate } from './ShimmerLoader';
 
 export interface PeriodicDetailsModalProps {
   visible: boolean;
@@ -113,6 +114,7 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
   const [visibleCount, setVisibleCount] = useState(25);
 
   const calendarWeeks = useMemo(() => buildCalendarWeeks(calendarYear, calendarMonth), [calendarYear, calendarMonth]);
+  const showSkeleton = useShimmerGate(refreshing, visible ? 220 : 0);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -408,7 +410,7 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
 
         <KeyboardAvoidingView
           style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior="padding"
         >
           <ScrollView
             style={{ flex: 1 }}
@@ -640,6 +642,10 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
             </View>
           </View>
 
+          {showSkeleton ? (
+            <ReportsPageSkeleton />
+          ) : (
+            <>
           {/* ========================================================================= */}
           {/* SECTION 2: Financial Summary Overview Cards                               */}
           {/* ========================================================================= */}
@@ -844,6 +850,8 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
               </View>
             ) : null}
           </View>
+            </>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

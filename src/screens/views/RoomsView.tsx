@@ -20,6 +20,7 @@ import Svg, { Circle, G, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import { RoomsBedIcon } from '../../components/CustomIcons';
+import { ListPageSkeleton, SkeletonList, useShimmerGate } from '../../components/ShimmerLoader';
 import {
   parseRoomsCsvImport,
   ParsedRoomsCsvImportResult,
@@ -375,7 +376,7 @@ export default function RoomsView({
   floors: propFloors,
   onBack,
 }: RoomsViewProps) {
-  const { refreshWorkspace, settings, updateSettings } = useAppData();
+  const { refreshWorkspace, settings, updateSettings, isInitialLoading } = useAppData();
 
   const [localRooms, setLocalRooms] = useState<RoomItem[]>(INITIAL_ROOMS);
   const rooms = propRooms || localRooms;
@@ -404,6 +405,7 @@ export default function RoomsView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   // Financial inline editing state
   const [isEditingFinancials, setIsEditingFinancials] = useState(false);
@@ -834,7 +836,7 @@ export default function RoomsView({
   return (
     <KeyboardAvoidingView
       style={styles.outerScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -1348,7 +1350,9 @@ export default function RoomsView({
                 </View>
               ) : null}
 
-              {selectedFloor === null ? (
+              {showSkeleton ? (
+                <ListPageSkeleton showSummaryCard showSearch={false} chipCount={3} count={4} />
+              ) : selectedFloor === null ? (
                 /* --- VIEW 1: FLOORS LIST --- */
                 (() => {
                   const totalUnits = rooms.length;
@@ -1958,6 +1962,8 @@ export default function RoomsView({
                 </View>
                 <Feather name="chevron-right" size={Typography.iconSize.sm} color={Palette.primary} />
               </TouchableOpacity>
+
+              {csvLoading ? <SkeletonList count={2} compact /> : null}
 
               {csvError ? (
                 <View style={styles.errorBanner}>

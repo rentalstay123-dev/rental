@@ -206,7 +206,12 @@ export function DevCreateTenantBody({
 export default function DevCreateTenant() {
   const { goBack } = useDevPortal();
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title="Create Property"
         subtitle="Provision property, owner account, workspace & welcome notice"

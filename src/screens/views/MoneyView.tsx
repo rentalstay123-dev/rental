@@ -5,11 +5,9 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Modal,
   TextInput,
   TouchableWithoutFeedback,
-  KeyboardAvoidingView,
   RefreshControl,
   Image,
 } from 'react-native';
@@ -19,6 +17,8 @@ import { useAppData } from '../../context/AppDataContext';
 import type { TransactionItem } from '../../types/appData';
 import { formatRupeeAmount, MONTHS_FULL, parseRupeeAmount } from '../../utils/finance';
 import PeriodicDetailsModal from '../../components/PeriodicDetailsModal';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { FinanceHeroPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
 
@@ -27,7 +27,7 @@ interface MoneyViewProps {
 }
 
 export default function MoneyView({ onBack }: MoneyViewProps) {
-  const { transactions, addTransaction, removeTransaction, refreshWorkspace } = useAppData();
+  const { transactions, addTransaction, removeTransaction, isInitialLoading, refreshWorkspace } = useAppData();
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = React.useCallback(async () => {
@@ -38,6 +38,7 @@ export default function MoneyView({ onBack }: MoneyViewProps) {
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const [scope, setScope] = useState<'This Month' | 'All'>('This Month');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -153,6 +154,10 @@ export default function MoneyView({ onBack }: MoneyViewProps) {
             <Text style={styles.headerTitle}>Accounts</Text>
           </View>
 
+          {showSkeleton ? (
+            <FinanceHeroPageSkeleton count={4} />
+          ) : (
+            <>
           {/* Periodic Details Action Row - between Accounts and This Month */}
           <View style={styles.periodicActionRow}>
             <TouchableOpacity
@@ -332,6 +337,8 @@ export default function MoneyView({ onBack }: MoneyViewProps) {
               })
             )}
           </View>
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -339,152 +346,164 @@ export default function MoneyView({ onBack }: MoneyViewProps) {
       <Modal
         visible={isAddExpenseVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setIsAddExpenseVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsAddExpenseVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsAddExpenseVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Expense</Text>
-              <TouchableOpacity onPress={() => setIsAddExpenseVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Record Expense</Text>
+                  <TouchableOpacity onPress={() => setIsAddExpenseVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Expense Title / Category</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Electrical maintenance"
-                placeholderTextColor={Palette.textMuted}
-                value={expenseTitle}
-                onChangeText={(txt) => {
-                  setExpenseTitle(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              <Text style={styles.inputLabel}>Amount (₹)</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. 3500"
-                placeholderTextColor={Palette.textMuted}
-                keyboardType="numeric"
-                value={expenseAmount}
-                onChangeText={(txt) => {
-                  setExpenseAmount(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                  <Text style={styles.inputLabel}>Expense Title / Category</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. Electrical maintenance"
+                    placeholderTextColor={Palette.textMuted}
+                    value={expenseTitle}
+                    onChangeText={(txt) => {
+                      setExpenseTitle(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                  />
 
-              <Text style={styles.inputLabel}>Description / Notes</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Common corridor wiring repair"
-                placeholderTextColor={Palette.textMuted}
-                value={expenseSubtitle}
-                onChangeText={setExpenseSubtitle}
-              />
+                  <Text style={styles.inputLabel}>Amount (₹)</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. 3500"
+                    placeholderTextColor={Palette.textMuted}
+                    keyboardType="numeric"
+                    value={expenseAmount}
+                    onChangeText={(txt) => {
+                      setExpenseAmount(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                  />
 
-              <TouchableOpacity
-                style={styles.saveExpenseBtn}
-                onPress={handleSaveExpense}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.saveExpenseBtnText}>Save Expense</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+                  <Text style={styles.inputLabel}>Description / Notes</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. Common corridor wiring repair"
+                    placeholderTextColor={Palette.textMuted}
+                    value={expenseSubtitle}
+                    onChangeText={setExpenseSubtitle}
+                  />
+
+                  <TouchableOpacity
+                    style={styles.saveExpenseBtn}
+                    onPress={handleSaveExpense}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.saveExpenseBtnText}>Save Expense</Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Add Income Modal */}
       <Modal
         visible={isAddIncomeVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setIsAddIncomeVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsAddIncomeVisible(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsAddIncomeVisible(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Income</Text>
-              <TouchableOpacity onPress={() => setIsAddIncomeVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+              <View style={[styles.modalContent, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Record Income</Text>
+                  <TouchableOpacity onPress={() => setIsAddIncomeVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Amount (₹)</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. 5000"
-                placeholderTextColor={Palette.textMuted}
-                keyboardType="numeric"
-                value={incomeAmount}
-                onChangeText={(txt) => {
-                  setIncomeAmount(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              <Text style={styles.inputLabel}>Category</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Parking, Deposit, Maintenance"
-                placeholderTextColor={Palette.textMuted}
-                value={incomeCategory}
-                onChangeText={(txt) => {
-                  setIncomeCategory(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                  <Text style={styles.inputLabel}>Amount (₹)</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. 5000"
+                    placeholderTextColor={Palette.textMuted}
+                    keyboardType="numeric"
+                    value={incomeAmount}
+                    onChangeText={(txt) => {
+                      setIncomeAmount(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                  />
 
-              <Text style={styles.inputLabel}>Description</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Covered car parking for Room 201"
-                placeholderTextColor={Palette.textMuted}
-                value={incomeDescription}
-                onChangeText={setIncomeDescription}
-              />
+                  <Text style={styles.inputLabel}>Category</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. Parking, Deposit, Maintenance"
+                    placeholderTextColor={Palette.textMuted}
+                    value={incomeCategory}
+                    onChangeText={(txt) => {
+                      setIncomeCategory(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                  />
 
-              <TouchableOpacity
-                style={styles.saveExpenseBtn}
-                onPress={handleSaveIncome}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.saveExpenseBtnText}>Save Income</Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+                  <Text style={styles.inputLabel}>Description</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. Covered car parking for Room 201"
+                    placeholderTextColor={Palette.textMuted}
+                    value={incomeDescription}
+                    onChangeText={setIncomeDescription}
+                  />
+
+                  <TouchableOpacity
+                    style={styles.saveExpenseBtn}
+                    onPress={handleSaveIncome}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.saveExpenseBtnText}>Save Income</Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Delete Confirmation Modal */}

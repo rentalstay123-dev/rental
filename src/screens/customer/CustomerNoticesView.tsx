@@ -10,6 +10,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 interface CustomerNoticesViewProps {
   initialNoticeId?: string;
@@ -22,7 +23,7 @@ export default function CustomerNoticesView({
   initialNoticeId,
   onBack,
 }: CustomerNoticesViewProps) {
-  const { data, markNoticeRead, refreshWorkspace } = useCustomerData();
+  const { data, isInitialLoading, markNoticeRead, refreshWorkspace } = useCustomerData();
   const { notices } = data;
 
   const [filter, setFilter] = useState<NoticeFilter>('All');
@@ -43,6 +44,7 @@ export default function CustomerNoticesView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const filteredNotices = notices.filter((n) =>
     filter === 'All' ? true : n.category === filter
@@ -83,6 +85,11 @@ export default function CustomerNoticesView({
               <Text style={styles.headerTitle}>Notification</Text>
             </View>
           </View>
+
+          {showSkeleton ? (
+            <ListPageSkeleton showSearch={false} chipCount={4} count={4} />
+          ) : (
+            <>
 
           <ScrollView
             horizontal
@@ -147,6 +154,8 @@ export default function CustomerNoticesView({
                 </TouchableOpacity>
               );
             })
+          )}
+            </>
           )}
         </View>
       </ScrollView>

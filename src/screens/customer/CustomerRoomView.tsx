@@ -14,6 +14,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { DetailCardPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const roomsHeroBg = require('../../../assets/rooms-hero-bg.png');
 
@@ -40,8 +41,8 @@ export default function CustomerRoomView({
   onBack,
   showBackButton = false,
 }: CustomerRoomViewProps) {
-  const { data, refreshWorkspace } = useCustomerData();
-  const { room, profile, leaseInfo, ownerContact, rentMeta } = data;
+  const { data, isInitialLoading, refreshWorkspace } = useCustomerData();
+  const { room, profile, ownerContact, rentMeta } = data;
 
   const [refreshing, setRefreshing] = useState(false);
   const [contactNotice, setContactNotice] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export default function CustomerRoomView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const statusColors =
     room.status === 'Rent due' ? Palette.status.due : Palette.status.occupied;
@@ -143,6 +145,10 @@ export default function CustomerRoomView({
           <Text style={styles.headerTitle}>Room</Text>
         </View>
 
+        {showSkeleton ? (
+          <DetailCardPageSkeleton />
+        ) : (
+          <>
         {/* Room Overview Card matching Admin Rooms Hero */}
         <View style={styles.heroCard}>
           <Image
@@ -371,6 +377,8 @@ export default function CustomerRoomView({
             </View>
           </View>
         </View>
+          </>
+        )}
       </View>
     </ScrollView>
   );

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Palette, Radius, Typography } from '../../constants/theme';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import {
   fetchTenantOwnerWorkspaces,
   updateOwnerWorkspaceColumn,
@@ -185,24 +186,32 @@ export default function DevDepositList({ embedded = false }: { embedded?: boolea
         />
       )}
 
-      <Modal visible={modalOpen} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Record / Adjust Deposit</Text>
-            <Text style={styles.label}>Room Number</Text>
-            <TextInput style={styles.input} value={roomNumber} onChangeText={setRoomNumber} />
-            <Text style={styles.label}>Deposit Amount (₹)</Text>
-            <TextInput style={styles.input} value={amount} onChangeText={setAmount} keyboardType="numeric" />
-            <Text style={styles.label}>Deducted Amount (₹)</Text>
-            <TextInput style={styles.input} value={deductAmount} onChangeText={setDeductAmount} keyboardType="numeric" />
-            <Text style={styles.label}>Note</Text>
-            <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="Inspection / deduction reason" placeholderTextColor={Palette.textMuted} />
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-              <DevButton label="Cancel" variant="secondary" onPress={() => setModalOpen(false)} />
-              <DevButton label="Save" onPress={() => void handleSaveDeposit()} />
+      <Modal visible={modalOpen} transparent statusBarTranslucent animationType="fade">
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                <Text style={styles.modalTitle}>Record / Adjust Deposit</Text>
+                <Text style={styles.label}>Room Number</Text>
+                <TextInput style={styles.input} value={roomNumber} onChangeText={setRoomNumber} />
+                <Text style={styles.label}>Deposit Amount (₹)</Text>
+                <TextInput style={styles.input} value={amount} onChangeText={setAmount} keyboardType="numeric" />
+                <Text style={styles.label}>Deducted Amount (₹)</Text>
+                <TextInput style={styles.input} value={deductAmount} onChangeText={setDeductAmount} keyboardType="numeric" />
+                <Text style={styles.label}>Note</Text>
+                <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="Inspection / deduction reason" placeholderTextColor={Palette.textMuted} />
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                  <DevButton label="Cancel" variant="secondary" onPress={() => setModalOpen(false)} />
+                  <DevButton label="Save" onPress={() => void handleSaveDeposit()} />
+                </View>
+              </ScrollView>
             </View>
-          </View>
-        </View>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
     </View>
   );

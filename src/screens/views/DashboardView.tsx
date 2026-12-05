@@ -11,6 +11,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { OwnerDashboardBodySkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import { formatRupeeAmount } from '../../utils/finance';
 import type { RentFilter } from './RentView';
 
@@ -31,6 +32,7 @@ export default function DashboardView({ onNavigatePage }: DashboardViewProps) {
     rentList,
     notifications,
     dashboardMetrics,
+    isInitialLoading,
     refreshWorkspace,
   } = useAppData();
 
@@ -43,6 +45,7 @@ export default function DashboardView({ onNavigatePage }: DashboardViewProps) {
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const pendingRents = rentList.filter(
     (item) => item.currentStatus === 'Due' || item.currentStatus === 'Overdue'
@@ -74,6 +77,10 @@ export default function DashboardView({ onNavigatePage }: DashboardViewProps) {
       }
     >
       <View style={styles.contentWrapper}>
+        {showSkeleton ? (
+          <OwnerDashboardBodySkeleton />
+        ) : (
+          <>
         {/* Welcome back */}
         <Text style={styles.welcomeTitle}>
           {firstName ? `Welcome, ${firstName}` : 'Welcome'}
@@ -305,6 +312,8 @@ export default function DashboardView({ onNavigatePage }: DashboardViewProps) {
             })
           )}
         </View>
+          </>
+        )}
       </View>
     </ScrollView>
   );

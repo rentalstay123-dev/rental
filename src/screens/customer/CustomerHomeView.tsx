@@ -12,6 +12,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { CustomerDashboardBodySkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import { formatRupeeAmount, MONTHS_FULL, parseRupeeAmount } from '../../utils/finance';
 
 const netProfitBg = require('../../../assets/net-profit-bg.png');
@@ -39,7 +40,7 @@ function getRentStatusColors(status: string) {
 }
 
 export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewProps) {
-  const { data, refreshWorkspace } = useCustomerData();
+  const { data, isInitialLoading, refreshWorkspace } = useCustomerData();
   const { profile, room, rentMeta, deposit, notices, requests, ownerContact, leaseInfo } = data;
 
   const [refreshing, setRefreshing] = useState(false);
@@ -51,6 +52,7 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const firstName = profile.fullName.trim().split(/\s+/)[0] || 'Resident';
   const currentMonthName = MONTHS_FULL[new Date().getMonth()];
@@ -90,6 +92,10 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
       }
     >
       <View style={styles.contentWrapper}>
+        {showSkeleton ? (
+          <CustomerDashboardBodySkeleton />
+        ) : (
+          <>
         {/* Welcome Header */}
         <View style={styles.welcomeHeaderRow}>
           <View style={styles.welcomeTextCol}>
@@ -471,6 +477,8 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
             </View>
           </TouchableOpacity>
         </View>
+          </>
+        )}
       </View>
     </ScrollView>
   );

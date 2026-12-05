@@ -17,6 +17,7 @@ import {
 } from '../../utils/importExport';
 import { useDevPortal } from './DevPortalContext';
 import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
+import { SkeletonList } from '../../components/ShimmerLoader';
 
 export default function DevImportWizard({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, setActiveTenant, session, navParams, goBack, isPlatformAdmin } =
@@ -195,7 +196,12 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
       : 0;
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       {!embedded ? (
         <DevPageHeader
           title="Import Wizard"
@@ -209,7 +215,7 @@ export default function DevImportWizard({ embedded = false }: { embedded?: boole
         <DevCard>
           <Text style={styles.cardTitle}>Target Apartment</Text>
           {tenants.length === 0 ? (
-            <Text style={styles.meta}>Loading apartments…</Text>
+            <SkeletonList count={1} compact />
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tenantRow}>
               {tenants.map((t) => (

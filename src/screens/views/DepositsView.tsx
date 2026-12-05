@@ -9,13 +9,13 @@ import {
   Modal,
   TouchableWithoutFeedback,
   RefreshControl,
-  KeyboardAvoidingView,
-  Platform,
   Image,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import type {
   DepositHistoryEntry,
   DepositPaymentMode,
@@ -80,6 +80,7 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
   const {
     rooms: contextRooms,
     depositOverrides: overrides,
+    isInitialLoading,
     saveDepositOverride,
     refreshWorkspace,
   } = useAppData();
@@ -108,6 +109,7 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const roomDeposits: ResolvedRoomDeposit[] = [...sourceRooms]
     .sort(sortRoomNumbers)
@@ -330,179 +332,182 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
     <Modal
       visible={actionModalMode !== null && selectedDeposit !== null}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={closeActionModal}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.sheetOverlay}
-      >
-        <TouchableWithoutFeedback onPress={closeActionModal}>
-          <View style={styles.modalBackdrop} />
-        </TouchableWithoutFeedback>
+      <KeyboardModalOverlay style={styles.sheetOverlay}>
+        {(cardMaxHeightStyle) => (
+          <>
+            <TouchableWithoutFeedback onPress={closeActionModal}>
+              <View style={styles.modalBackdrop} />
+            </TouchableWithoutFeedback>
 
-        <View style={styles.sheetModalCard}>
-          <View style={styles.sheetModalHeader}>
-            <Text style={styles.sheetModalTitle}>
-              {actionModalMode === 'deduct'
-                ? 'Deposit Deduction'
-                : actionModalMode === 'refund'
-                  ? 'Process Deposit Refund'
-                  : 'Record Security Deposit'}
-            </Text>
-            <TouchableOpacity onPress={closeActionModal}>
-              <Feather name="x" size={Typography.iconSize.base} color={Palette.primary} />
-            </TouchableOpacity>
-          </View>
-
-          {selectedDeposit ? (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingBottom: 12 }}
-            >
-              <View style={styles.roomBanner}>
-                <View style={styles.roomBannerInfo}>
-                  <Text style={styles.roomBannerTitle}>{selectedDeposit.room.roomNumber}</Text>
-                  <Text style={styles.roomBannerSub}>
-                    {selectedDeposit.residentName} · {selectedDeposit.room.wing}
-                  </Text>
-                </View>
-                {actionModalMode === 'deduct' ? (
-                  <Text style={[styles.statusTextPlain, { color: Palette.primary }]}>
-                    Held: {selectedDeposit.amount}
-                  </Text>
-                ) : null}
-              </View>
-
-              <Text style={styles.fieldLabel}>
-                {actionModalMode === 'deduct' ? 'Deduction Amount (₹)' : 'Amount (₹)'}
-              </Text>
-              <View style={styles.inputBox}>
-                <Text style={styles.currencyPrefix}>₹</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={amountInput}
-                  onChangeText={(txt) => {
-                    setAmountInput(txt);
-                    if (modalError) setModalError(null);
-                  }}
-                  keyboardType="numeric"
-                  placeholder={actionModalMode === 'deduct' ? '2,000' : '18,000'}
-                  placeholderTextColor={Palette.textMuted}
-                />
-              </View>
-              {actionModalMode === 'deduct' && parseRupeeAmount(amountInput) > 0 ? (
-                <Text style={styles.previewHintText}>
-                  {parseRupeeAmount(amountInput) <= selectedDeposit.numericAmount
-                    ? `Remaining deposit after deduction: ${formatRupeeAmount(
-                        selectedDeposit.numericAmount - parseRupeeAmount(amountInput)
-                      )}`
-                    : `Exceeds deposit held (${selectedDeposit.amount})`}
-                </Text>
-              ) : null}
-
-              {actionModalMode !== 'deduct' ? (
-                <>
-                  <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Payment Mode</Text>
-                  <TouchableOpacity
-                    style={styles.selectBox}
-                    activeOpacity={0.75}
-                    onPress={() => setShowModeDropdown((prev) => !prev)}
-                  >
-                    <Text style={styles.selectValue}>{modalMode}</Text>
-                    <Feather
-                      name={showModeDropdown ? 'chevron-up' : 'chevron-down'}
-                      size={Typography.iconSize.sm}
-                      color={Palette.primary}
-                    />
-                  </TouchableOpacity>
-
-                  {showModeDropdown && (
-                    <View style={styles.modeDropdown}>
-                      {PAYMENT_MODES.map((mode, idx) => {
-                        const isSelected = mode === modalMode;
-                        return (
-                          <TouchableOpacity
-                            key={mode}
-                            style={[
-                              styles.modeOption,
-                              idx > 0 && styles.modeOptionBorder,
-                              isSelected && styles.modeOptionActive,
-                            ]}
-                            onPress={() => {
-                              setModalMode(mode);
-                              setShowModeDropdown(false);
-                            }}
-                          >
-                            <Text
-                              style={[
-                                styles.modeOptionText,
-                                isSelected && styles.modeOptionTextActive,
-                              ]}
-                            >
-                              {mode}
-                            </Text>
-                            {isSelected && (
-                              <Feather
-                                name="check"
-                                size={Typography.iconSize.sm}
-                                color={Palette.primary}
-                              />
-                            )}
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  )}
-                </>
-              ) : null}
-
-              <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
-                {actionModalMode === 'deduct' ? 'Reason *' : 'Note (Optional)'}
-              </Text>
-              <View style={styles.inputBox}>
-                <TextInput
-                  style={styles.textInput}
-                  value={noteInput}
-                  onChangeText={(txt) => {
-                    setNoteInput(txt);
-                    if (modalError) setModalError(null);
-                  }}
-                  placeholder={
-                    actionModalMode === 'deduct'
-                      ? 'e.g. Wall painting / damage repair / pending bill'
-                      : actionModalMode === 'refund'
-                        ? 'e.g. Returned after inspection'
-                        : 'e.g. Initial security deposit'
-                  }
-                  placeholderTextColor={Palette.textMuted}
-                />
-              </View>
-
-              {modalError ? (
-                <View style={styles.errorBanner}>
-                  <Text style={styles.errorBannerText}>{modalError}</Text>
-                </View>
-              ) : null}
-
-              <TouchableOpacity
-                style={styles.modalSubmitBtn}
-                activeOpacity={0.85}
-                onPress={handleSubmitActionModal}
-              >
-                <Text style={styles.modalSubmitBtnText}>
+            <View style={[styles.sheetModalCard, cardMaxHeightStyle]}>
+              <View style={styles.sheetModalHeader}>
+                <Text style={styles.sheetModalTitle}>
                   {actionModalMode === 'deduct'
-                    ? 'Deduct Deposit'
+                    ? 'Deposit Deduction'
                     : actionModalMode === 'refund'
-                      ? 'Confirm Refund'
-                      : 'Save Deposit'}
+                      ? 'Process Deposit Refund'
+                      : 'Record Security Deposit'}
                 </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          ) : null}
-        </View>
-      </KeyboardAvoidingView>
+                <TouchableOpacity onPress={closeActionModal}>
+                  <Feather name="x" size={Typography.iconSize.base} color={Palette.primary} />
+                </TouchableOpacity>
+              </View>
+
+              {selectedDeposit ? (
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                  contentContainerStyle={{ paddingBottom: 12 }}
+                >
+                  <View style={styles.roomBanner}>
+                    <View style={styles.roomBannerInfo}>
+                      <Text style={styles.roomBannerTitle}>{selectedDeposit.room.roomNumber}</Text>
+                      <Text style={styles.roomBannerSub}>
+                        {selectedDeposit.residentName} · {selectedDeposit.room.wing}
+                      </Text>
+                    </View>
+                    {actionModalMode === 'deduct' ? (
+                      <Text style={[styles.statusTextPlain, { color: Palette.primary }]}>
+                        Held: {selectedDeposit.amount}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <Text style={styles.fieldLabel}>
+                    {actionModalMode === 'deduct' ? 'Deduction Amount (₹)' : 'Amount (₹)'}
+                  </Text>
+                  <View style={styles.inputBox}>
+                    <Text style={styles.currencyPrefix}>₹</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={amountInput}
+                      onChangeText={(txt) => {
+                        setAmountInput(txt);
+                        if (modalError) setModalError(null);
+                      }}
+                      keyboardType="numeric"
+                      placeholder={actionModalMode === 'deduct' ? '2,000' : '18,000'}
+                      placeholderTextColor={Palette.textMuted}
+                    />
+                  </View>
+                  {actionModalMode === 'deduct' && parseRupeeAmount(amountInput) > 0 ? (
+                    <Text style={styles.previewHintText}>
+                      {parseRupeeAmount(amountInput) <= selectedDeposit.numericAmount
+                        ? `Remaining deposit after deduction: ${formatRupeeAmount(
+                            selectedDeposit.numericAmount - parseRupeeAmount(amountInput)
+                          )}`
+                        : `Exceeds deposit held (${selectedDeposit.amount})`}
+                    </Text>
+                  ) : null}
+
+                  {actionModalMode !== 'deduct' ? (
+                    <>
+                      <Text style={[styles.fieldLabel, { marginTop: 14 }]}>Payment Mode</Text>
+                      <TouchableOpacity
+                        style={styles.selectBox}
+                        activeOpacity={0.75}
+                        onPress={() => setShowModeDropdown((prev) => !prev)}
+                      >
+                        <Text style={styles.selectValue}>{modalMode}</Text>
+                        <Feather
+                          name={showModeDropdown ? 'chevron-up' : 'chevron-down'}
+                          size={Typography.iconSize.sm}
+                          color={Palette.primary}
+                        />
+                      </TouchableOpacity>
+
+                      {showModeDropdown && (
+                        <View style={styles.modeDropdown}>
+                          {PAYMENT_MODES.map((mode, idx) => {
+                            const isSelected = mode === modalMode;
+                            return (
+                              <TouchableOpacity
+                                key={mode}
+                                style={[
+                                  styles.modeOption,
+                                  idx > 0 && styles.modeOptionBorder,
+                                  isSelected && styles.modeOptionActive,
+                                ]}
+                                onPress={() => {
+                                  setModalMode(mode);
+                                  setShowModeDropdown(false);
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.modeOptionText,
+                                    isSelected && styles.modeOptionTextActive,
+                                  ]}
+                                >
+                                  {mode}
+                                </Text>
+                                {isSelected && (
+                                  <Feather
+                                    name="check"
+                                    size={Typography.iconSize.sm}
+                                    color={Palette.primary}
+                                  />
+                                )}
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </>
+                  ) : null}
+
+                  <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
+                    {actionModalMode === 'deduct' ? 'Reason *' : 'Note (Optional)'}
+                  </Text>
+                  <View style={styles.inputBox}>
+                    <TextInput
+                      style={styles.textInput}
+                      value={noteInput}
+                      onChangeText={(txt) => {
+                        setNoteInput(txt);
+                        if (modalError) setModalError(null);
+                      }}
+                      placeholder={
+                        actionModalMode === 'deduct'
+                          ? 'e.g. Wall painting / damage repair / pending bill'
+                          : actionModalMode === 'refund'
+                            ? 'e.g. Returned after inspection'
+                            : 'e.g. Initial security deposit'
+                      }
+                      placeholderTextColor={Palette.textMuted}
+                    />
+                  </View>
+
+                  {modalError ? (
+                    <View style={styles.errorBanner}>
+                      <Text style={styles.errorBannerText}>{modalError}</Text>
+                    </View>
+                  ) : null}
+
+                  <TouchableOpacity
+                    style={styles.modalSubmitBtn}
+                    activeOpacity={0.85}
+                    onPress={handleSubmitActionModal}
+                  >
+                    <Text style={styles.modalSubmitBtnText}>
+                      {actionModalMode === 'deduct'
+                        ? 'Deduct Deposit'
+                        : actionModalMode === 'refund'
+                          ? 'Confirm Refund'
+                          : 'Save Deposit'}
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              ) : null}
+            </View>
+          </>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 
@@ -746,6 +751,10 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
             </View>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showSummaryCard showChips count={4} />
+          ) : (
+            <>
           {/* Summary Metrics Row */}
           <View style={styles.metricsRow}>
             {/* Total Held Card */}
@@ -874,6 +883,8 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
                 </TouchableOpacity>
               );
             })
+          )}
+            </>
           )}
         </View>
       </ScrollView>

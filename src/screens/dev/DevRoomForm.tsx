@@ -163,7 +163,12 @@ export default function DevRoomForm() {
   const passedOwnerId = navParams.ownerUserId as string | undefined;
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title={existing ? `Edit ${existing.roomNumber}` : 'Add Room'}
         subtitle="Maps to workspaces.rooms"

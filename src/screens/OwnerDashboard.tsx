@@ -4,7 +4,6 @@ import {
   Text,
   View,
   TouchableOpacity,
-  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +15,7 @@ import { Palette, Radius, Typography } from '../constants/theme';
 import { AppDataProvider, useAppData } from '../context/AppDataContext';
 import { RoomsBedIcon, ReportsBarIcon, AccountsWalletIcon } from '../components/CustomIcons';
 import HamburgerDrawer, { DrawerMenuKey } from '../components/HamburgerDrawer';
+import { OwnerDashboardSkeleton } from '../components/ShimmerLoader';
 import DashboardView from './views/DashboardView';
 import RoomsView from './views/RoomsView';
 import RentView, { RentFilter } from './views/RentView';
@@ -137,12 +137,7 @@ function OwnerDashboardContent({ onLogout }: { onLogout?: () => void }) {
 
   const renderActiveView = () => {
     if (isInitialLoading) {
-      return (
-        <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-          <Text style={styles.loadingLabel}>Loading your workspace...</Text>
-        </View>
-      );
+      return <OwnerDashboardSkeleton />;
     }
 
     switch (activePage) {
@@ -301,7 +296,7 @@ function OwnerDashboardContent({ onLogout }: { onLogout?: () => void }) {
       {/* Main View Area with Keyboard Avoiding */}
       <KeyboardAvoidingView
         style={styles.contentContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         {renderActiveView()}
       </KeyboardAvoidingView>

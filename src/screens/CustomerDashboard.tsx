@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   TouchableOpacity,
-  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -13,6 +15,7 @@ import { Palette, Radius, Typography } from '../constants/theme';
 import { CustomerDataProvider, useCustomerData } from '../context/CustomerDataContext';
 import { RoomsBedIcon } from '../components/CustomIcons';
 import CustomerDrawer, { CustomerDrawerMenuKey } from '../components/CustomerDrawer';
+import { CustomerDashboardSkeleton } from '../components/ShimmerLoader';
 import CustomerHomeView, { CustomerPageKey } from './customer/CustomerHomeView';
 import CustomerRoomView from './customer/CustomerRoomView';
 import CustomerPaymentsView from './customer/CustomerPaymentsView';
@@ -50,6 +53,22 @@ function CustomerDashboardContent({ onLogout }: { onLogout?: () => void }) {
   const [shouldOpenPayModal, setShouldOpenPayModal] = useState(false);
   const [reqModalTriggerKey, setReqModalTriggerKey] = useState(0);
   const [shouldOpenNewReqModal, setShouldOpenNewReqModal] = useState(false);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setIsKeyboardVisible(true)
+    );
+    const hideSub = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setIsKeyboardVisible(false)
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const { data, isInitialLoading, syncError, dismissSyncError } = useCustomerData();
   const unreadCount = data.notices.filter((n) => !n.isRead).length;
@@ -66,12 +85,7 @@ function CustomerDashboardContent({ onLogout }: { onLogout?: () => void }) {
 
   const renderActiveView = () => {
     if (isInitialLoading) {
-      return (
-        <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-          <Text style={styles.loadingLabel}>Loading your resident portal...</Text>
-        </View>
-      );
+      return <CustomerDashboardSkeleton />;
     }
 
     switch (activePage) {
@@ -196,10 +210,13 @@ function CustomerDashboardContent({ onLogout }: { onLogout?: () => void }) {
       ) : null}
 
       {/* Main View Area */}
-      <View style={styles.contentContainer}>{renderActiveView()}</View>
+      <KeyboardAvoidingView style={styles.contentContainer} behavior="padding">
+        {renderActiveView()}
+      </KeyboardAvoidingView>
 
       {/* Floating Bottom Navigation Bar (5-Tab Pill matching Owner Admin) */}
-      <View style={[styles.floatingNavWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      {!isKeyboardVisible && (
+        <View style={[styles.floatingNavWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <View style={styles.floatingNavBar} accessibilityRole="tablist">
           {FOOTER_TABS.map((tab) => {
             const isActive = activePage === tab.key;
@@ -238,7 +255,8 @@ function CustomerDashboardContent({ onLogout }: { onLogout?: () => void }) {
             );
           })}
         </View>
-      </View>
+        </View>
+      )}
 
       {/* Customer Hamburger Drawer */}
       <CustomerDrawer

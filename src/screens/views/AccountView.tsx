@@ -9,8 +9,6 @@ import {
   RefreshControl,
   Modal,
   TouchableWithoutFeedback,
-  KeyboardAvoidingView,
-  Platform,
   TextInput,
   ActivityIndicator,
 } from 'react-native';
@@ -18,6 +16,8 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase, getSupabaseAuthErrorMessage } from '../../config/supabase';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ProfilePageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 interface ProfileViewProps {
   onBack?: () => void;
@@ -56,46 +56,51 @@ function ProfileModalSheet({
   children,
 }: ProfileModalSheetProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalOverlay}
-      >
-        <TouchableWithoutFeedback onPress={onClose}>
-          <View style={styles.modalBackdrop} />
-        </TouchableWithoutFeedback>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <KeyboardModalOverlay style={styles.modalOverlay}>
+        {(cardMaxHeightStyle) => (
+          <>
+            <TouchableWithoutFeedback onPress={onClose}>
+              <View style={styles.modalBackdrop} />
+            </TouchableWithoutFeedback>
 
-        <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity
-              onPress={onClose}
-              style={styles.modalCloseBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel={`Close ${title}`}
-            >
-              <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
-            </TouchableOpacity>
-          </View>
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>{title}</Text>
+                <TouchableOpacity
+                  onPress={onClose}
+                  style={styles.modalCloseBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Close ${title}`}
+                >
+                  <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                </TouchableOpacity>
+              </View>
 
-          {errorText ? (
-            <View style={styles.modalErrorBanner}>
-              <Text style={styles.modalErrorText}>{errorText}</Text>
+              {errorText ? (
+                <View style={styles.modalErrorBanner}>
+                  <Text style={styles.modalErrorText}>{errorText}</Text>
+                </View>
+              ) : null}
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                {children}
+              </ScrollView>
             </View>
-          ) : null}
-
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+          </>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 }
 
 export default function ProfileView({ onBack, onLogout, userEmail, userName }: ProfileViewProps) {
-  const { profile, updateProfile: saveProfileToDb, refreshWorkspace } = useAppData();
+  const { profile, isInitialLoading, updateProfile: saveProfileToDb, refreshWorkspace } = useAppData();
 
   const fullName = profile.fullName || userName || 'Property Owner';
   const email = profile.email || userEmail || '';
@@ -117,6 +122,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -294,6 +300,10 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
             <Text style={styles.headerTitle}>Profile</Text>
           </View>
 
+          {showSkeleton ? (
+            <ProfilePageSkeleton />
+          ) : (
+            <>
           {/* Identity Summary Card */}
           <View style={styles.heroCard}>
             <View style={styles.avatarCircle}>
@@ -464,6 +474,8 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
             <Feather name="log-out" size={Typography.iconSize.sm} color={Palette.onPrimary} />
             <Text style={styles.logoutButtonText}>Log Out</Text>
           </TouchableOpacity>
+            </>
+          )}
         </View>
       </ScrollView>
 

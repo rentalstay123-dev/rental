@@ -15,6 +15,7 @@ import {
 } from '../../utils/rentalReportPdf';
 import { useDevPortal } from './DevPortalContext';
 import { DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
+import { ReportsPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 type RangePreset = 'All' | '30d' | '90d' | 'YTD';
 
@@ -24,20 +25,27 @@ export default function DevReports() {
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [range, setRange] = useState<RangePreset>('All');
   const [exporting, setExporting] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const showSkeleton = useShimmerGate(loading);
 
   const tenantId = activeTenant?.id ?? session.tenantId;
 
   const loadData = useCallback(async () => {
-    const wss = await fetchTenantOwnerWorkspaces(tenantId).catch(() => []);
-    const allRooms: RoomItem[] = [];
-    const allTx: TransactionItem[] = [];
-    for (const ws of wss) {
-      if (Array.isArray(ws.rooms)) allRooms.push(...ws.rooms);
-      if (Array.isArray(ws.transactions)) allTx.push(...ws.transactions);
+    setLoading(true);
+    try {
+      const wss = await fetchTenantOwnerWorkspaces(tenantId).catch(() => []);
+      const allRooms: RoomItem[] = [];
+      const allTx: TransactionItem[] = [];
+      for (const ws of wss) {
+        if (Array.isArray(ws.rooms)) allRooms.push(...ws.rooms);
+        if (Array.isArray(ws.transactions)) allTx.push(...ws.transactions);
+      }
+      setRooms(allRooms);
+      setTransactions(allTx);
+    } finally {
+      setLoading(false);
     }
-    setRooms(allRooms);
-    setTransactions(allTx);
   }, [tenantId]);
 
   useEffect(() => {
@@ -141,6 +149,10 @@ export default function DevReports() {
       />
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
+      {showSkeleton ? (
+        <ReportsPageSkeleton />
+      ) : (
+        <>
       <View style={styles.chipRow}>
         {(['All', '30d', '90d', 'YTD'] as RangePreset[]).map((r) => (
           <TouchableOpacity
@@ -222,6 +234,8 @@ export default function DevReports() {
           ))
         )}
       </DevCard>
+        </>
+      )}
     </ScrollView>
   );
 }

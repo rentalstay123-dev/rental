@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { SkeletonList } from '../../components/ShimmerLoader';
 
 export function DevPageHeader({
   title,
@@ -112,16 +114,7 @@ export function DevToastBanner({
 }
 
 export function DevSkeletonList({ count = 4 }: { count?: number }) {
-  return (
-    <View style={{ gap: 10, paddingVertical: 8 }}>
-      {Array.from({ length: count }).map((_, i) => (
-        <View key={i} style={styles.skeletonCard}>
-          <View style={styles.skeletonLineWide} />
-          <View style={styles.skeletonLineShort} />
-        </View>
-      ))}
-    </View>
-  );
+  return <SkeletonList count={count} />;
 }
 
 export function DevButton({
@@ -216,51 +209,67 @@ export function DevTypedConfirmModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleCancel}>
-      <View style={styles.modalBackdrop}>
-        <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity onPress={handleCancel}>
-              <Feather name="x" size={18} color={Palette.textMuted} />
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.modalDesc}>{description}</Text>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={handleCancel}
+    >
+      <KeyboardModalOverlay style={styles.modalBackdrop}>
+        {(cardMaxHeightStyle) => (
+          <View style={[styles.modalCard, cardMaxHeightStyle]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{title}</Text>
+              <TouchableOpacity onPress={handleCancel}>
+                <Feather name="x" size={18} color={Palette.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+              style={styles.formModalScroll}
+              contentContainerStyle={{ paddingBottom: 4 }}
+            >
+              <Text style={styles.modalDesc}>{description}</Text>
 
-          {requireReason ? (
-            <>
-              <Text style={styles.fieldLabel}>Reason (required for audit log)</Text>
+              {requireReason ? (
+                <>
+                  <Text style={styles.fieldLabel}>Reason (required for audit log)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter reason for this action..."
+                    placeholderTextColor={Palette.textMuted}
+                    value={reason}
+                    onChangeText={setReason}
+                  />
+                </>
+              ) : null}
+
+              <Text style={styles.fieldLabel}>Type {confirmKeyword} to confirm</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Enter reason for this action..."
+                placeholder={confirmKeyword}
                 placeholderTextColor={Palette.textMuted}
-                value={reason}
-                onChangeText={setReason}
+                autoCapitalize="characters"
+                value={typed}
+                onChangeText={setTyped}
               />
-            </>
-          ) : null}
 
-          <Text style={styles.fieldLabel}>Type {confirmKeyword} to confirm</Text>
-          <TextInput
-            style={styles.input}
-            placeholder={confirmKeyword}
-            placeholderTextColor={Palette.textMuted}
-            autoCapitalize="characters"
-            value={typed}
-            onChangeText={setTyped}
-          />
-
-          <View style={styles.modalActions}>
-            <DevButton label="Cancel" variant="secondary" onPress={handleCancel} />
-            <DevButton
-              label="Execute"
-              variant="danger"
-              onPress={handleConfirm}
-              disabled={!canSubmit}
-            />
+              <View style={styles.modalActions}>
+                <DevButton label="Cancel" variant="secondary" onPress={handleCancel} />
+                <DevButton
+                  label="Execute"
+                  variant="danger"
+                  onPress={handleConfirm}
+                  disabled={!canSubmit}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
-      </View>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 }
@@ -277,24 +286,34 @@ export function DevFormModal({
   children: React.ReactNode;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalBackdrop}>
-        <View style={[styles.modalCard, styles.formModalCard]}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity onPress={onClose}>
-              <Feather name="x" size={18} color={Palette.textMuted} />
-            </TouchableOpacity>
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <KeyboardModalOverlay style={styles.modalBackdrop}>
+        {(cardMaxHeightStyle) => (
+          <View style={[styles.modalCard, styles.formModalCard, cardMaxHeightStyle]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>{title}</Text>
+              <TouchableOpacity onPress={onClose}>
+                <Feather name="x" size={18} color={Palette.textMuted} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              nestedScrollEnabled
+              style={styles.formModalScroll}
+              contentContainerStyle={{ paddingBottom: 4 }}
+            >
+              {children}
+            </ScrollView>
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            style={styles.formModalScroll}
-            contentContainerStyle={{ paddingBottom: 4 }}
-          >
-            {children}
-          </ScrollView>
-        </View>
-      </View>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 }

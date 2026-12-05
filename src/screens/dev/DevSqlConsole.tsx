@@ -50,7 +50,12 @@ export default function DevSqlConsole() {
   const columns = rows[0] ? Object.keys(rows[0]) : [];
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title="Read-Only SQL Console"
         subtitle="Platform Admin · 30s timeout · 1000 row cap · No DDL/DML"

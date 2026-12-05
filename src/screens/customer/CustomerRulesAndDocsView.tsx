@@ -15,6 +15,7 @@ import * as Sharing from 'expo-sharing';
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
 
@@ -38,7 +39,7 @@ export default function CustomerRulesAndDocsView({
   onBack,
   showBackButton = false,
 }: CustomerRulesAndDocsViewProps) {
-  const { data, refreshWorkspace } = useCustomerData();
+  const { data, isInitialLoading, refreshWorkspace } = useCustomerData();
   const { profile, room, ownerContact, leaseInfo } = data;
   const rules = data.rules ?? [];
 
@@ -56,6 +57,7 @@ export default function CustomerRulesAndDocsView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const handleDownloadAgreement = async () => {
     setIsDownloading(true);
@@ -187,6 +189,10 @@ export default function CustomerRulesAndDocsView({
             </View>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showSearch={false} chipCount={3} count={4} />
+          ) : (
+            <>
           {/* Segmented Filter Switcher */}
           <View style={styles.tabFilterRow}>
             {(['All', 'Agreement', 'Rules'] as TabFilter[]).map((tab) => {
@@ -370,6 +376,8 @@ export default function CustomerRulesAndDocsView({
               )}
             </View>
           ) : null}
+            </>
+          )}
         </View>
       </ScrollView>
 

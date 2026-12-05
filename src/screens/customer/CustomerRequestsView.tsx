@@ -9,8 +9,6 @@ import {
   Modal,
   TouchableWithoutFeedback,
   RefreshControl,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { INITIAL_MAINTENANCE_REASONS } from '../../constants/initialData';
@@ -21,6 +19,8 @@ import type {
   ServiceRequestPriority,
   ServiceRequestStatus,
 } from '../../types/appData';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 interface CustomerRequestsViewProps {
   onBack?: () => void;
@@ -56,6 +56,7 @@ export default function CustomerRequestsView({
 }: CustomerRequestsViewProps) {
   const {
     data,
+    isInitialLoading,
     createServiceRequest,
     updateServiceRequestStatus,
     deleteServiceRequest,
@@ -100,6 +101,7 @@ export default function CustomerRequestsView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const handleSubmitRequest = async () => {
     if (!titleInput.trim() || !descInput.trim()) {
@@ -182,6 +184,11 @@ export default function CustomerRequestsView({
               <Text style={styles.requestHeaderButtonText}>Request</Text>
             </TouchableOpacity>
           </View>
+
+          {showSkeleton ? (
+            <ListPageSkeleton showChips chipCount={3} count={4} />
+          ) : (
+            <>
 
           {bannerText ? (
             <View style={styles.bannerCard}>
@@ -305,6 +312,8 @@ export default function CustomerRequestsView({
               );
             })
           )}
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -312,166 +321,172 @@ export default function CustomerRequestsView({
       <Modal
         visible={isNewModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => {
           if (!isSubmitting) setIsNewModalOpen(false);
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback
-            onPress={() => {
-              if (!isSubmitting) setIsNewModalOpen(false);
-            }}
-          >
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
-
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New Service Request</Text>
-              <TouchableOpacity
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback
                 onPress={() => {
                   if (!isSubmitting) setIsNewModalOpen(false);
                 }}
-                style={styles.modalCloseBtn}
               >
-                <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {formError ? (
-                <View style={styles.errorBanner}>
-                  <Text style={styles.errorBannerText}>{formError}</Text>
-                </View>
-              ) : null}
-
-              {/* Category Dropdown */}
-              <Text style={styles.inputLabel}>Category</Text>
-              <TouchableOpacity
-                style={styles.dropdownSelector}
-                onPress={() => setIsCategoryDropdownOpen((prev) => !prev)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.dropdownSelectorText}>{category}</Text>
-                <Feather
-                  name={isCategoryDropdownOpen ? 'chevron-up' : 'chevron-down'}
-                  size={Typography.iconSize.base}
-                  color={Palette.primary}
-                />
-              </TouchableOpacity>
-
-              {isCategoryDropdownOpen && (
-                <View style={styles.dropdownMenu}>
-                  <ScrollView
-                    style={styles.dropdownScroll}
-                    nestedScrollEnabled
-                    keyboardShouldPersistTaps="handled"
+              <View style={[styles.modalCard, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>New Service Request</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (!isSubmitting) setIsNewModalOpen(false);
+                    }}
+                    style={styles.modalCloseBtn}
                   >
-                    {CATEGORIES.map((cat) => {
-                      const isSelected = category === cat;
+                    <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {formError ? (
+                    <View style={styles.errorBanner}>
+                      <Text style={styles.errorBannerText}>{formError}</Text>
+                    </View>
+                  ) : null}
+
+                  {/* Category Dropdown */}
+                  <Text style={styles.inputLabel}>Category</Text>
+                  <TouchableOpacity
+                    style={styles.dropdownSelector}
+                    onPress={() => setIsCategoryDropdownOpen((prev) => !prev)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.dropdownSelectorText}>{category}</Text>
+                    <Feather
+                      name={isCategoryDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                      size={Typography.iconSize.base}
+                      color={Palette.primary}
+                    />
+                  </TouchableOpacity>
+
+                  {isCategoryDropdownOpen && (
+                    <View style={styles.dropdownMenu}>
+                      <ScrollView
+                        style={styles.dropdownScroll}
+                        nestedScrollEnabled
+                        keyboardShouldPersistTaps="handled"
+                      >
+                        {CATEGORIES.map((cat) => {
+                          const isSelected = category === cat;
+                          return (
+                            <TouchableOpacity
+                              key={cat}
+                              style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
+                              onPress={() => {
+                                setCategory(cat);
+                                setIsCategoryDropdownOpen(false);
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownItemText,
+                                  isSelected && styles.dropdownItemTextSelected,
+                                ]}
+                              >
+                                {cat}
+                              </Text>
+                              {isSelected && (
+                                <Feather name="check" size={Typography.iconSize.sm} color={Palette.primary} />
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  {/* Room Number (Fixed based on customer profile) */}
+                  <Text style={styles.inputLabel}>Room Number</Text>
+                  <View style={styles.fixedInput}>
+                    <Text style={styles.fixedInputText}>{fixedRoomNumber}</Text>
+                  </View>
+
+                  <Text style={styles.inputLabel}>Priority</Text>
+                  <View style={styles.priorityRow}>
+                    {(['Normal', 'Urgent'] as ServiceRequestPriority[]).map((p) => {
+                      const active = priority === p;
                       return (
                         <TouchableOpacity
-                          key={cat}
-                          style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
-                          onPress={() => {
-                            setCategory(cat);
-                            setIsCategoryDropdownOpen(false);
-                          }}
+                          key={p}
+                          style={[
+                            styles.priorityBtn,
+                            active && styles.priorityBtnActive,
+                          ]}
+                          onPress={() => setPriority(p)}
                         >
                           <Text
                             style={[
-                              styles.dropdownItemText,
-                              isSelected && styles.dropdownItemTextSelected,
+                              styles.priorityBtnText,
+                              active && styles.priorityBtnTextActive,
                             ]}
                           >
-                            {cat}
+                            {p}
                           </Text>
-                          {isSelected && (
-                            <Feather name="check" size={Typography.iconSize.sm} color={Palette.primary} />
-                          )}
                         </TouchableOpacity>
                       );
                     })}
-                  </ScrollView>
-                </View>
-              )}
+                  </View>
 
-              {/* Room Number (Fixed based on customer profile) */}
-              <Text style={styles.inputLabel}>Room Number</Text>
-              <View style={styles.fixedInput}>
-                <Text style={styles.fixedInputText}>{fixedRoomNumber}</Text>
+                  <Text style={styles.inputLabel}>Issue Summary</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    value={titleInput}
+                    onChangeText={(val) => {
+                      setTitleInput(val);
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder="e.g. Bathroom tap leaking"
+                    placeholderTextColor={Palette.textMuted}
+                  />
+
+                  <Text style={styles.inputLabel}>Details</Text>
+                  <TextInput
+                    style={[styles.inputField, styles.textArea]}
+                    value={descInput}
+                    onChangeText={(val) => {
+                      setDescInput(val);
+                      if (formError) setFormError(null);
+                    }}
+                    placeholder="Describe the location and issue clearly..."
+                    placeholderTextColor={Palette.textMuted}
+                    multiline
+                    numberOfLines={3}
+                    textAlignVertical="top"
+                  />
+
+                  <TouchableOpacity
+                    style={[styles.modalPrimaryBtn, isSubmitting && { opacity: 0.7 }]}
+                    onPress={() => void handleSubmitRequest()}
+                    disabled={isSubmitting}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.modalPrimaryBtnText}>
+                      {isSubmitting ? 'Submitting...' : 'Submit'}
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
-
-              <Text style={styles.inputLabel}>Priority</Text>
-              <View style={styles.priorityRow}>
-                {(['Normal', 'Urgent'] as ServiceRequestPriority[]).map((p) => {
-                  const active = priority === p;
-                  return (
-                    <TouchableOpacity
-                      key={p}
-                      style={[
-                        styles.priorityBtn,
-                        active && styles.priorityBtnActive,
-                      ]}
-                      onPress={() => setPriority(p)}
-                    >
-                      <Text
-                        style={[
-                          styles.priorityBtnText,
-                          active && styles.priorityBtnTextActive,
-                        ]}
-                      >
-                        {p}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.inputLabel}>Issue Summary</Text>
-              <TextInput
-                style={styles.inputField}
-                value={titleInput}
-                onChangeText={(val) => {
-                  setTitleInput(val);
-                  if (formError) setFormError(null);
-                }}
-                placeholder="e.g. Bathroom tap leaking"
-                placeholderTextColor={Palette.textMuted}
-              />
-
-              <Text style={styles.inputLabel}>Details</Text>
-              <TextInput
-                style={[styles.inputField, styles.textArea]}
-                value={descInput}
-                onChangeText={(val) => {
-                  setDescInput(val);
-                  if (formError) setFormError(null);
-                }}
-                placeholder="Describe the location and issue clearly..."
-                placeholderTextColor={Palette.textMuted}
-                multiline
-                numberOfLines={3}
-                textAlignVertical="top"
-              />
-
-              <TouchableOpacity
-                style={[styles.modalPrimaryBtn, isSubmitting && { opacity: 0.7 }]}
-                onPress={() => void handleSubmitRequest()}
-                disabled={isSubmitting}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.modalPrimaryBtnText}>
-                  {isSubmitting ? 'Submitting...' : 'Submit'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Request Detail Modal */}

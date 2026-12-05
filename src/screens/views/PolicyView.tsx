@@ -10,7 +10,6 @@ import {
   TouchableWithoutFeedback,
   TextInput,
   RefreshControl,
-  KeyboardAvoidingView,
   Alert,
   Image,
 } from 'react-native';
@@ -23,6 +22,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import { createInitialPropertyRules } from '../../constants/customerInitialData';
 import type { PropertyRule } from '../../types/appData';
 
@@ -57,7 +58,7 @@ interface PolicyViewProps {
 
 export default function PolicyView({ onBack }: PolicyViewProps) {
   const insets = useSafeAreaInsets();
-  const { profile, settings, rooms, refreshWorkspace, updateSettings } = useAppData();
+  const { profile, settings, rooms, isInitialLoading, refreshWorkspace, updateSettings } = useAppData();
 
   // Tab: only 'Agreement' and 'Rules' ('All' removed)
   const [activeTab, setActiveTab] = useState<TabFilter>('Agreement');
@@ -65,6 +66,7 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
   const [agreements, setAgreements] = useState<RoomAgreementRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   // Agreement Upload Form State
   const [selectedRoomNumber, setSelectedRoomNumber] = useState<string>('');
@@ -540,6 +542,11 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
             </View>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showSearch={false} chipCount={2} count={4} />
+          ) : (
+            <>
+
           {/* Status Toast Banner */}
           {statusNotice && (
             <View style={styles.statusToast}>
@@ -879,6 +886,8 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
               )}
             </View>
           )}
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -888,126 +897,128 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
       <Modal
         visible={isRoomPickerOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setIsRoomPickerOpen(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsRoomPickerOpen(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsRoomPickerOpen(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.roomPickerCard}>
-            <View style={styles.roomPickerHeader}>
-              <Text style={styles.modalTitle}>Select Room</Text>
-              <TouchableOpacity
-                onPress={() => setIsRoomPickerOpen(false)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Room Search */}
-            <View style={styles.roomSearchBox}>
-              <Feather name="search" size={14} color={Palette.textMuted} style={{ marginRight: 6 }} />
-              <TextInput
-                style={styles.roomSearchInput}
-                placeholder="Search room number or tenant..."
-                placeholderTextColor={Palette.textMuted}
-                value={roomSearchQuery}
-                onChangeText={setRoomSearchQuery}
-              />
-            </View>
-
-            <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
-              {filteredAvailableRooms.length === 0 && filteredAddedRooms.length === 0 ? (
-                <View style={styles.roomPickerEmpty}>
-                  <Text style={styles.roomPickerEmptyText}>No matching rooms found</Text>
-                </View>
-              ) : null}
-
-              {/* Available Rooms for Selection */}
-              {filteredAvailableRooms.map((room) => {
-                const isSelected = effectiveSelectedRoomNumber === room.roomNumber;
-                const memberName = room.members?.[0]?.name;
-
-                return (
+              <View style={[styles.roomPickerCard, cardMaxHeightStyle]}>
+                <View style={styles.roomPickerHeader}>
+                  <Text style={styles.modalTitle}>Select Room</Text>
                   <TouchableOpacity
-                    key={room.id}
-                    style={[
-                      styles.roomPickerItem,
-                      isSelected && styles.roomPickerItemSelected,
-                    ]}
-                    onPress={() => {
-                      setSelectedRoomNumber(room.roomNumber);
-                      setIsRoomPickerOpen(false);
-                      setRoomSearchQuery('');
-                    }}
+                    onPress={() => setIsRoomPickerOpen(false)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                      <Feather
-                        name="home"
-                        size={15}
-                        color={isSelected ? Palette.primary : Palette.textSecondary}
-                      />
-                      <View>
-                        <Text
-                          style={[
-                            styles.roomPickerItemText,
-                            isSelected && styles.roomPickerItemTextSelected,
-                          ]}
-                        >
-                          {room.roomNumber}
-                        </Text>
-                        {memberName ? (
-                          <Text style={styles.roomPickerItemSub}>{memberName}</Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    {isSelected && <Feather name="check" size={16} color={Palette.primary} />}
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
                   </TouchableOpacity>
-                );
-              })}
+                </View>
 
-              {/* Rooms with Agreement Already Added (Disabled & Unselectable) */}
-              {filteredAddedRooms.length > 0 && (
-                <View style={{ marginTop: 8 }}>
-                  <Text style={styles.roomPickerSectionLabelDisabled}>
-                    Agreement Already Added ({filteredAddedRooms.length})
-                  </Text>
-                  {filteredAddedRooms.map((room) => {
+                {/* Room Search */}
+                <View style={styles.roomSearchBox}>
+                  <Feather name="search" size={14} color={Palette.textMuted} style={{ marginRight: 6 }} />
+                  <TextInput
+                    style={styles.roomSearchInput}
+                    placeholder="Search room number or tenant..."
+                    placeholderTextColor={Palette.textMuted}
+                    value={roomSearchQuery}
+                    onChangeText={setRoomSearchQuery}
+                  />
+                </View>
+
+                <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {filteredAvailableRooms.length === 0 && filteredAddedRooms.length === 0 ? (
+                    <View style={styles.roomPickerEmpty}>
+                      <Text style={styles.roomPickerEmptyText}>No matching rooms found</Text>
+                    </View>
+                  ) : null}
+
+                  {/* Available Rooms for Selection */}
+                  {filteredAvailableRooms.map((room) => {
+                    const isSelected = effectiveSelectedRoomNumber === room.roomNumber;
                     const memberName = room.members?.[0]?.name;
 
                     return (
-                      <View
-                        key={`added-${room.id}`}
-                        style={[styles.roomPickerItem, styles.roomPickerItemDisabled]}
+                      <TouchableOpacity
+                        key={room.id}
+                        style={[
+                          styles.roomPickerItem,
+                          isSelected && styles.roomPickerItemSelected,
+                        ]}
+                        onPress={() => {
+                          setSelectedRoomNumber(room.roomNumber);
+                          setIsRoomPickerOpen(false);
+                          setRoomSearchQuery('');
+                        }}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                          <Feather name="check-circle" size={15} color={Palette.textMuted} />
+                          <Feather
+                            name="home"
+                            size={15}
+                            color={isSelected ? Palette.primary : Palette.textSecondary}
+                          />
                           <View>
-                            <Text style={styles.roomPickerItemTextDisabled}>
+                            <Text
+                              style={[
+                                styles.roomPickerItemText,
+                                isSelected && styles.roomPickerItemTextSelected,
+                              ]}
+                            >
                               {room.roomNumber}
                             </Text>
                             {memberName ? (
-                              <Text style={styles.roomPickerItemSubDisabled}>{memberName}</Text>
+                              <Text style={styles.roomPickerItemSub}>{memberName}</Text>
                             ) : null}
                           </View>
                         </View>
-                        <View style={styles.agrAddedBadge}>
-                          <Text style={styles.agrAddedBadgeText}>Agreement Added</Text>
-                        </View>
-                      </View>
+                        {isSelected && <Feather name="check" size={16} color={Palette.primary} />}
+                      </TouchableOpacity>
                     );
                   })}
-                </View>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+
+                  {/* Rooms with Agreement Already Added (Disabled & Unselectable) */}
+                  {filteredAddedRooms.length > 0 && (
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={styles.roomPickerSectionLabelDisabled}>
+                        Agreement Already Added ({filteredAddedRooms.length})
+                      </Text>
+                      {filteredAddedRooms.map((room) => {
+                        const memberName = room.members?.[0]?.name;
+
+                        return (
+                          <View
+                            key={`added-${room.id}`}
+                            style={[styles.roomPickerItem, styles.roomPickerItemDisabled]}
+                          >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                              <Feather name="check-circle" size={15} color={Palette.textMuted} />
+                              <View>
+                                <Text style={styles.roomPickerItemTextDisabled}>
+                                  {room.roomNumber}
+                                </Text>
+                                {memberName ? (
+                                  <Text style={styles.roomPickerItemSubDisabled}>{memberName}</Text>
+                                ) : null}
+                              </View>
+                            </View>
+                            <View style={styles.agrAddedBadge}>
+                              <Text style={styles.agrAddedBadgeText}>Agreement Added</Text>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </ScrollView>
+              </View>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* ======================================================== */}
@@ -1017,91 +1028,99 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
         visible={isAddRuleModalOpen}
         animationType="slide"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsAddRuleModalOpen(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsAddRuleModalOpen(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay} variant="bottomSheet">
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsAddRuleModalOpen(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Rule Image</Text>
-              <TouchableOpacity
-                onPress={() => setIsAddRuleModalOpen(false)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalFormContent}>
-              {ruleFormError ? (
-                <View style={styles.errorBox}>
-                  <Feather name="alert-circle" size={14} color="#A52A25" style={{ marginRight: 6 }} />
-                  <Text style={styles.errorBoxText}>{ruleFormError}</Text>
-                </View>
-              ) : null}
-
-              {/* Upload Image Only */}
-              <Text style={styles.inputStepLabel}>Upload Rule Image *</Text>
-              {ruleImageUri ? (
-                <View style={styles.imagePreviewContainer}>
-                  <Image source={{ uri: ruleImageUri }} style={styles.modalImageThumbnail} resizeMode="cover" />
-                  <View style={styles.imagePreviewMeta}>
-                    <Text style={styles.imageAttachedText}>Rule Photo Attached</Text>
-                    <TouchableOpacity
-                      onPress={() => void handlePickRuleImage()}
-                      style={styles.changeImageBtn}
-                    >
-                      <Text style={styles.changeImageBtnText}>Change Photo</Text>
-                    </TouchableOpacity>
-                  </View>
+              <View style={[styles.modalSheet, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Add Rule Image</Text>
                   <TouchableOpacity
-                    onPress={() => setRuleImageUri(null)}
-                    style={styles.removeImageBtn}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={() => setIsAddRuleModalOpen(false)}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
-                    <Feather name="x" size={16} color={Palette.status.overdue.text} />
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
                   </TouchableOpacity>
                 </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.uploadImageDropZone}
-                  onPress={() => void handlePickRuleImage()}
-                  activeOpacity={0.7}
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
                 >
-                  <View style={styles.uploadDropIcon}>
-                    <Feather name="image" size={24} color={Palette.primary} />
+                  <View style={styles.modalFormContent}>
+                    {ruleFormError ? (
+                      <View style={styles.errorBox}>
+                        <Feather name="alert-circle" size={14} color="#A52A25" style={{ marginRight: 6 }} />
+                        <Text style={styles.errorBoxText}>{ruleFormError}</Text>
+                      </View>
+                    ) : null}
+
+                    {/* Upload Image Only */}
+                    <Text style={styles.inputStepLabel}>Upload Rule Image *</Text>
+                    {ruleImageUri ? (
+                      <View style={styles.imagePreviewContainer}>
+                        <Image source={{ uri: ruleImageUri }} style={styles.modalImageThumbnail} resizeMode="cover" />
+                        <View style={styles.imagePreviewMeta}>
+                          <Text style={styles.imageAttachedText}>Rule Photo Attached</Text>
+                          <TouchableOpacity
+                            onPress={() => void handlePickRuleImage()}
+                            style={styles.changeImageBtn}
+                          >
+                            <Text style={styles.changeImageBtnText}>Change Photo</Text>
+                          </TouchableOpacity>
+                        </View>
+                        <TouchableOpacity
+                          onPress={() => setRuleImageUri(null)}
+                          style={styles.removeImageBtn}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Feather name="x" size={16} color={Palette.status.overdue.text} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.uploadImageDropZone}
+                        onPress={() => void handlePickRuleImage()}
+                        activeOpacity={0.7}
+                      >
+                        <View style={styles.uploadDropIcon}>
+                          <Feather name="image" size={24} color={Palette.primary} />
+                        </View>
+                        <Text style={styles.uploadDropTitle}>Upload Rules Image</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {/* Action Buttons: Cancel and Submit */}
+                    <View style={styles.modalBtnRow}>
+                      <TouchableOpacity
+                        style={styles.modalCancelBtn}
+                        onPress={() => setIsAddRuleModalOpen(false)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={styles.modalCancelBtnText}>Cancel</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={styles.modalSaveBtn}
+                        onPress={() => void handleSaveNewRule()}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.modalSaveBtnText}>Submit</Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
-                  <Text style={styles.uploadDropTitle}>Upload Rules Image</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Action Buttons: Cancel and Submit */}
-              <View style={styles.modalBtnRow}>
-                <TouchableOpacity
-                  style={styles.modalCancelBtn}
-                  onPress={() => setIsAddRuleModalOpen(false)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.modalCancelBtnText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.modalSaveBtn}
-                  onPress={() => void handleSaveNewRule()}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.modalSaveBtnText}>Submit</Text>
-                </TouchableOpacity>
+                </ScrollView>
               </View>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* ======================================================== */}

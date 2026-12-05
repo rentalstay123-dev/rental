@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Typography } from '../../constants/theme';
@@ -248,12 +248,13 @@ export default function DevPortalNavigator({
             tenantSwitcher={isPlatformAdmin}
             onTenantPress={isPlatformAdmin ? () => navigateRoot('TenantList') : undefined}
           />
-          <View
+          <KeyboardAvoidingView
+            behavior="padding"
             style={[styles.mainPane, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
             onTouchStart={onActivity}
           >
             {renderScreen()}
-          </View>
+          </KeyboardAvoidingView>
         </View>
       </DevPortalProvider>
     );
@@ -285,7 +286,9 @@ export default function DevPortalNavigator({
           </TouchableOpacity>
         </View>
 
-        <View style={{ flex: 1 }}>{renderScreen()}</View>
+        <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          {renderScreen()}
+        </KeyboardAvoidingView>
       </View>
     </DevPortalProvider>
   );

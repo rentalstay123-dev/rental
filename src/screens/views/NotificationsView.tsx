@@ -5,7 +5,6 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Modal,
   TouchableWithoutFeedback,
   RefreshControl,
@@ -15,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import { Palette, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import type { NotificationItem } from '../../types/appData';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 export type { NotificationItem };
 
@@ -26,6 +26,7 @@ interface NotificationsViewProps {
 export default function NotificationsView({ initialNoticeId, onBack }: NotificationsViewProps) {
   const {
     notifications: notices,
+    isInitialLoading,
     markNotificationRead,
     clearNotifications,
     refreshWorkspace,
@@ -51,6 +52,7 @@ export default function NotificationsView({ initialNoticeId, onBack }: Notificat
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   // System and administrative notifications
   const systemNotices = useMemo(() => {
@@ -71,7 +73,7 @@ export default function NotificationsView({ initialNoticeId, onBack }: Notificat
   return (
     <KeyboardAvoidingView
       style={styles.outerScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -119,6 +121,11 @@ export default function NotificationsView({ initialNoticeId, onBack }: Notificat
               ) : null}
             </View>
           </View>
+
+          {showSkeleton ? (
+            <ListPageSkeleton showSearch={false} chipCount={2} count={4} />
+          ) : (
+            <>
 
           {statusNotice ? (
             <View style={styles.noticeBanner}>
@@ -205,6 +212,8 @@ export default function NotificationsView({ initialNoticeId, onBack }: Notificat
                 </TouchableOpacity>
               );
             })
+          )}
+            </>
           )}
         </View>
       </ScrollView>

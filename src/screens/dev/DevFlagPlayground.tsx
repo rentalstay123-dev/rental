@@ -47,7 +47,12 @@ export default function DevFlagPlayground({ embedded = false }: { embedded?: boo
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       {!embedded ? (
         <DevPageHeader
           title="Flag Playground"

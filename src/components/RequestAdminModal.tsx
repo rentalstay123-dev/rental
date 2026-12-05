@@ -7,8 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
   TouchableWithoutFeedback,
   ActivityIndicator,
 } from 'react-native';
@@ -16,6 +14,7 @@ import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../constants/theme';
 import { useCustomerData } from '../context/CustomerDataContext';
 import { ServiceRequestPriority } from '../types/appData';
+import { KeyboardModalOverlay } from './KeyboardAwareShell';
 
 interface RequestAdminModalProps {
   visible: boolean;
@@ -85,132 +84,135 @@ export default function RequestAdminModal({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={handleClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalOverlay}
-      >
-        <TouchableWithoutFeedback onPress={handleClose}>
-          <View style={styles.modalBackdrop} />
-        </TouchableWithoutFeedback>
+      <KeyboardModalOverlay style={styles.modalOverlay}>
+        {(cardMaxHeightStyle) => (
+          <>
+            <TouchableWithoutFeedback onPress={handleClose}>
+              <View style={styles.modalBackdrop} />
+            </TouchableWithoutFeedback>
 
-        <View style={styles.modalCard}>
-          {/* Header */}
-          <View style={styles.modalHeader}>
-            <View style={styles.headerTitleCol}>
-              <Text style={styles.modalTitle}>Request</Text>
-            </View>
-            <TouchableOpacity
-              onPress={handleClose}
-              style={styles.closeBtn}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              disabled={isSubmitting}
-            >
-              <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.formContainer}
-          >
-            {errorMessage ? (
-              <View style={styles.errorBanner}>
-                <Feather name="alert-circle" size={14} color={Palette.status.due.text} />
-                <Text style={styles.errorText}>{errorMessage}</Text>
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              {/* Header */}
+              <View style={styles.modalHeader}>
+                <View style={styles.headerTitleCol}>
+                  <Text style={styles.modalTitle}>Request</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={handleClose}
+                  style={styles.closeBtn}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  disabled={isSubmitting}
+                >
+                  <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                </TouchableOpacity>
               </View>
-            ) : null}
 
-            {/* 1. Room Number (Auto-filled) */}
-            <Text style={styles.inputLabel}>Room Number</Text>
-            <View style={styles.roomBox}>
-              <Feather name="home" size={16} color={Palette.textSecondary} />
-              <Text style={styles.roomText}>
-                {roomNumber ? `Room ${roomNumber}` : 'Assigned Room'}
-              </Text>
-              <View style={styles.autoBadge}>
-                <Text style={styles.autoBadgeText}>Auto-filled</Text>
-              </View>
-            </View>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+                contentContainerStyle={styles.formContainer}
+              >
+                {errorMessage ? (
+                  <View style={styles.errorBanner}>
+                    <Feather name="alert-circle" size={14} color={Palette.status.due.text} />
+                    <Text style={styles.errorText}>{errorMessage}</Text>
+                  </View>
+                ) : null}
 
-            {/* 2. Description */}
-            <Text style={styles.inputLabel}>
-              Description <Text style={styles.requiredAsterisk}>*</Text>
-            </Text>
-            <TextInput
-              style={[styles.inputField, styles.textArea]}
-              value={description}
-              onChangeText={(val) => {
-                setDescription(val);
-                if (errorMessage) setErrorMessage(null);
-              }}
-              placeholder="Describe your request, issue, or question for the admin..."
-              placeholderTextColor={Palette.textMuted}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
+                {/* 1. Room Number (Auto-filled) */}
+                <Text style={styles.inputLabel}>Room Number</Text>
+                <View style={styles.roomBox}>
+                  <Feather name="home" size={16} color={Palette.textSecondary} />
+                  <Text style={styles.roomText}>
+                    {roomNumber ? `Room ${roomNumber}` : 'Assigned Room'}
+                  </Text>
+                  <View style={styles.autoBadge}>
+                    <Text style={styles.autoBadgeText}>Auto-filled</Text>
+                  </View>
+                </View>
 
-            {/* 3. Urgency */}
-            <Text style={styles.inputLabel}>Urgency</Text>
-            <View style={styles.priorityRow}>
-              {(['Normal', 'Urgent'] as ServiceRequestPriority[]).map((p) => {
-                const active = priority === p;
-                const isUrgent = p === 'Urgent';
-                return (
+                {/* 2. Description */}
+                <Text style={styles.inputLabel}>
+                  Description <Text style={styles.requiredAsterisk}>*</Text>
+                </Text>
+                <TextInput
+                  style={[styles.inputField, styles.textArea]}
+                  value={description}
+                  onChangeText={(val) => {
+                    setDescription(val);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  placeholder="Describe your request, issue, or question for the admin..."
+                  placeholderTextColor={Palette.textMuted}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+
+                {/* 3. Urgency */}
+                <Text style={styles.inputLabel}>Urgency</Text>
+                <View style={styles.priorityRow}>
+                  {(['Normal', 'Urgent'] as ServiceRequestPriority[]).map((p) => {
+                    const active = priority === p;
+                    const isUrgent = p === 'Urgent';
+                    return (
+                      <TouchableOpacity
+                        key={p}
+                        style={[
+                          styles.priorityBtn,
+                          active &&
+                            (isUrgent ? styles.priorityBtnUrgentActive : styles.priorityBtnActive),
+                        ]}
+                        onPress={() => setPriority(p)}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.priorityBtnText,
+                            active && styles.priorityBtnTextActive,
+                          ]}
+                        >
+                          {p}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Actions */}
+                <View style={styles.actionsRow}>
                   <TouchableOpacity
-                    key={p}
-                    style={[
-                      styles.priorityBtn,
-                      active &&
-                        (isUrgent ? styles.priorityBtnUrgentActive : styles.priorityBtnActive),
-                    ]}
-                    onPress={() => setPriority(p)}
-                    activeOpacity={0.8}
+                    style={styles.cancelBtn}
+                    onPress={handleClose}
+                    disabled={isSubmitting}
+                    activeOpacity={0.7}
                   >
-                    <Text
-                      style={[
-                        styles.priorityBtnText,
-                        active && styles.priorityBtnTextActive,
-                      ]}
-                    >
-                      {p}
-                    </Text>
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
 
-            {/* Actions */}
-            <View style={styles.actionsRow}>
-              <TouchableOpacity
-                style={styles.cancelBtn}
-                onPress={handleClose}
-                disabled={isSubmitting}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
-                onPress={handleSubmit}
-                disabled={isSubmitting}
-                activeOpacity={0.85}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color={Palette.onPrimary} />
-                ) : (
-                  <Text style={styles.submitBtnText}>Send</Text>
-                )}
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.submitBtn, isSubmitting && styles.submitBtnDisabled]}
+                    onPress={handleSubmit}
+                    disabled={isSubmitting}
+                    activeOpacity={0.85}
+                  >
+                    {isSubmitting ? (
+                      <ActivityIndicator size="small" color={Palette.onPrimary} />
+                    ) : (
+                      <Text style={styles.submitBtnText}>Send</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
             </View>
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+          </>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 }

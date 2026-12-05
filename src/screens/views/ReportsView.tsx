@@ -15,6 +15,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { ReportsPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import type { RoomItem } from '../../types/appData';
 import { buildDynamicReports } from '../../utils/finance';
 import {
@@ -78,6 +79,7 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
     rooms: contextRooms,
     rentList,
     transactions,
+    isInitialLoading,
     refreshWorkspace,
   } = useAppData();
 
@@ -98,6 +100,7 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const weeklyReports = React.useMemo(
     () => buildDynamicReports('Weekly', transactions, sourceRooms, rentList),
@@ -214,6 +217,10 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
             <Text style={styles.headerTitle}>Reports</Text>
           </View>
 
+          {showSkeleton ? (
+            <ReportsPageSkeleton />
+          ) : (
+            <>
           {/* Export Action Row - between Reports and Period Pills */}
           <View style={styles.exportActionRow}>
             <TouchableOpacity
@@ -405,6 +412,8 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
               );
             })}
           </View>
+            </>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -439,13 +448,10 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   backButtonCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Palette.iconBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 8,
+    padding: 4,
   },
   headerTitle: {
     fontSize: Typography.fontSize.xxl,

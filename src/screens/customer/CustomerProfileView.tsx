@@ -9,8 +9,6 @@ import {
   RefreshControl,
   Modal,
   TouchableWithoutFeedback,
-  KeyboardAvoidingView,
-  Platform,
   TextInput,
   ActivityIndicator,
   Image,
@@ -19,6 +17,8 @@ import { Feather } from '@expo/vector-icons';
 import { supabase, getSupabaseAuthErrorMessage } from '../../config/supabase';
 import { Palette, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ProfilePageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
 
@@ -51,38 +51,43 @@ function ProfileModalSheet({
   children,
 }: ProfileModalSheetProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalOverlay}
-      >
-        <TouchableWithoutFeedback onPress={onClose}>
-          <View style={styles.modalBackdrop} />
-        </TouchableWithoutFeedback>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
+      <KeyboardModalOverlay style={styles.modalOverlay}>
+        {(cardMaxHeightStyle) => (
+          <>
+            <TouchableWithoutFeedback onPress={onClose}>
+              <View style={styles.modalBackdrop} />
+            </TouchableWithoutFeedback>
 
-        <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <TouchableOpacity
-              onPress={onClose}
-              style={styles.modalCloseBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
-            </TouchableOpacity>
-          </View>
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>{title}</Text>
+                <TouchableOpacity
+                  onPress={onClose}
+                  style={styles.modalCloseBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                </TouchableOpacity>
+              </View>
 
-          {errorText ? (
-            <View style={styles.modalErrorBanner}>
-              <Text style={styles.modalErrorText}>{errorText}</Text>
+              {errorText ? (
+                <View style={styles.modalErrorBanner}>
+                  <Text style={styles.modalErrorText}>{errorText}</Text>
+                </View>
+              ) : null}
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                {children}
+              </ScrollView>
             </View>
-          ) : null}
-
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            {children}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+          </>
+        )}
+      </KeyboardModalOverlay>
     </Modal>
   );
 }
@@ -92,7 +97,7 @@ export default function CustomerProfileView({
   showBackButton = false,
   onLogout,
 }: CustomerProfileViewProps) {
-  const { data, updateCustomerProfile, refreshWorkspace } = useCustomerData();
+  const { data, isInitialLoading, updateCustomerProfile, refreshWorkspace } = useCustomerData();
   const { profile, room } = data;
 
   const [refreshing, setRefreshing] = useState(false);
@@ -123,6 +128,7 @@ export default function CustomerProfileView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const openEditProfileModal = () => {
     setDraftName(profile.fullName);
@@ -260,6 +266,10 @@ export default function CustomerProfileView({
             <Text style={styles.headerTitle}>Profile</Text>
           </View>
 
+          {showSkeleton ? (
+            <ProfilePageSkeleton />
+          ) : (
+            <>
           {/* Identity Summary Card */}
           <View style={styles.heroCard}>
             <Image
@@ -374,6 +384,8 @@ export default function CustomerProfileView({
             />
             <Text style={styles.logoutButtonText}>Logout</Text>
           </TouchableOpacity>
+            </>
+          )}
         </View>
       </ScrollView>
 

@@ -311,7 +311,12 @@ export default function DevMemberForm() {
   const existing = navParams.member as CustomerWorkspaceRecord | undefined;
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title={existing ? 'Edit Member' : 'Add Member'}
         subtitle="Maps to customer_workspaces.workspace_data"

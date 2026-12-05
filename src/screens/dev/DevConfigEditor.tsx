@@ -219,7 +219,12 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       {!embedded ? (
         <DevPageHeader
           title="Config, Maintenance & Updates"

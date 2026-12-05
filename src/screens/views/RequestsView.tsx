@@ -5,7 +5,6 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Modal,
   TouchableWithoutFeedback,
   TextInput,
@@ -21,6 +20,8 @@ import type {
   NotificationItem,
   ServiceRequestStatus,
 } from '../../types/appData';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 interface RequestsViewProps {
   initialRequestId?: string;
@@ -39,6 +40,7 @@ export default function RequestsView({
     notifications,
     rooms,
     staff,
+    isInitialLoading,
     addNotification,
     updateNotification,
     markNotificationRead,
@@ -76,6 +78,7 @@ export default function RequestsView({
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   // All service/customer requests
   const allRequests = useMemo(() => {
@@ -263,7 +266,7 @@ export default function RequestsView({
   return (
     <KeyboardAvoidingView
       style={styles.outerScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -296,6 +299,10 @@ export default function RequestsView({
             <Text style={styles.headerTitle}>Requests</Text>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showChips count={4} />
+          ) : (
+            <>
           {/* Request Action Row - between Requests header and Search Bar */}
           <View style={styles.requestActionRow}>
             <TouchableOpacity
@@ -554,6 +561,8 @@ export default function RequestsView({
               );
             })
           )}
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -561,24 +570,24 @@ export default function RequestsView({
       <Modal
         visible={isCreateModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => {
           if (!isSubmitting) setIsCreateModalOpen(false);
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback
-            onPress={() => {
-              if (!isSubmitting) setIsCreateModalOpen(false);
-            }}
-          >
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback
+                onPress={() => {
+                  if (!isSubmitting) setIsCreateModalOpen(false);
+                }}
+              >
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.createModalCard}>
+              <View style={[styles.createModalCard, cardMaxHeightStyle]}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={styles.modalTitle}>Request</Text>
@@ -1016,28 +1025,30 @@ export default function RequestsView({
                   <Text style={styles.submitBtnText}>Send</Text>
                 )}
               </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Request Details & Action Modal */}
       <Modal
         visible={Boolean(selectedRequestModal)}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setSelectedRequestModal(null)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setSelectedRequestModal(null)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setSelectedRequestModal(null)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          {selectedRequestModal ? (
-            <View style={styles.createModalCard}>
+              {selectedRequestModal ? (
+                <View style={[styles.createModalCard, cardMaxHeightStyle]}>
               <View style={styles.modalHeaderRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View style={styles.modalIconBox}>
@@ -1251,8 +1262,10 @@ export default function RequestsView({
                 </TouchableOpacity>
               </View>
             </View>
-          ) : null}
-        </KeyboardAvoidingView>
+              ) : null}
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
     </KeyboardAvoidingView>
   );

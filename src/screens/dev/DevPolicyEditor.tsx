@@ -154,7 +154,12 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       {!embedded ? (
         <DevPageHeader
           title="Property Rules"

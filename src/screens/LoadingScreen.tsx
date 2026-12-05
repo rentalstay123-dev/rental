@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import LuvoraLogo from '../components/LuvoraLogo';
+import { ShimmerBlock } from '../components/ShimmerLoader';
 import { DEV_PORTAL_UNLOCK_HOLD_MS } from '../constants/devPortal';
 import { Palette, Radius, Typography } from '../constants/theme';
 
@@ -113,6 +114,8 @@ export default function LoadingScreen({
           />
         </View>
 
+        <ShimmerBlock width={180} height={6} borderRadius={Radius.xs} style={styles.shimmerAccent} />
+
         {/* Pulsing "Loading..." Subtext */}
         <Animated.Text style={[styles.loadingText, { opacity: textOpacity }]}>
           Loading...
@@ -148,6 +151,9 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: Palette.primary,
     borderRadius: Radius.xs,
+  },
+  shimmerAccent: {
+    marginBottom: 14,
   },
   loadingText: {
     fontSize: Typography.fontSize.xs,

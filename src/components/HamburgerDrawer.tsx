@@ -101,6 +101,7 @@ export default function HamburgerDrawer({
       visible={visible}
       animationType="fade"
       transparent
+      statusBarTranslucent
       onRequestClose={handleClose}
     >
       <View style={styles.modalOverlay}>
@@ -112,7 +113,15 @@ export default function HamburgerDrawer({
         {/* Drawer Panel */}
         <View style={styles.drawerPanel}>
           {/* Header Banner */}
-          <View style={[styles.headerBanner, { paddingTop: Math.max(insets.top, 20) + 10 }]}>
+          <View
+            style={[
+              styles.headerBanner,
+              {
+                paddingTop: Math.max(insets.top, 12),
+                minHeight: Math.max(insets.top, 12) + 52,
+              },
+            ]}
+          >
             <View style={styles.brandRow}>
               {/* Clean emblem */}
               <Image
@@ -287,7 +296,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: Palette.primary,
     paddingHorizontal: 20,
-    paddingBottom: 18,
+    paddingBottom: 12,
   },
   brandRow: {
     flexDirection: 'row',

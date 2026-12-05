@@ -9,7 +9,6 @@ import {
   Modal,
   TouchableWithoutFeedback,
   RefreshControl,
-  KeyboardAvoidingView,
   Platform,
   Image,
 } from 'react-native';
@@ -20,6 +19,8 @@ import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
 import type { PaymentMode, PaymentRecord, RentFilter } from '../../types/appData';
 import { formatRupeeAmount, MONTHS_FULL, parseRupeeAmount } from '../../utils/finance';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { FinanceHeroPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
 
@@ -50,7 +51,7 @@ export default function CustomerPaymentsView({
   showBackButton = false,
   initialOpenPayModal = false,
 }: CustomerPaymentsViewProps) {
-  const { data, payRent, payDeposit, refreshWorkspace } = useCustomerData();
+  const { data, isInitialLoading, payRent, payDeposit, refreshWorkspace } = useCustomerData();
   const { room, rentMeta, deposit, profile, ownerContact } = data;
 
   const isDue = rentMeta.currentStatus === 'Due' || rentMeta.currentStatus === 'Overdue';
@@ -64,6 +65,7 @@ export default function CustomerPaymentsView({
 
   const [filter, setFilter] = useState<RentFilter>('All');
   const [refreshing, setRefreshing] = useState(false);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   // Pay Modal state
   const [isPayModalOpen, setIsPayModalOpen] = useState(() => Boolean(initialOpenPayModal && isDue));
@@ -226,6 +228,10 @@ export default function CustomerPaymentsView({
             <Text style={styles.headerTitle}>Payments</Text>
           </View>
 
+          {showSkeleton ? (
+            <FinanceHeroPageSkeleton count={4} />
+          ) : (
+            <>
           {/* Current Month Rent Summary Card matching Admin style */}
           <View style={styles.summaryCard}>
             <Image
@@ -509,6 +515,8 @@ export default function CustomerPaymentsView({
               })
             )}
           </View>
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -516,120 +524,128 @@ export default function CustomerPaymentsView({
       <Modal
         visible={isPayModalOpen}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => {
           if (!isSubmittingPay) setIsPayModalOpen(false);
         }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback
-            onPress={() => {
-              if (!isSubmittingPay) setIsPayModalOpen(false);
-            }}
-          >
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
-
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {payTarget === 'deposit'
-                  ? 'Pay Deposit'
-                  : payTarget === 'advance'
-                  ? 'Advance Pay'
-                  : 'Pay Monthly Rent'}
-              </Text>
-              <TouchableOpacity
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback
                 onPress={() => {
                   if (!isSubmittingPay) setIsPayModalOpen(false);
                 }}
-                style={styles.modalCloseBtn}
               >
-                <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-            {payTarget !== 'deposit' && payTarget !== 'advance' ? (
-              <View style={styles.modalOwnerBox}>
-                <Text style={styles.modalOwnerTitle}>
-                  Pay to: {ownerContact.accountHolder} ({ownerContact.bankName})
-                </Text>
-                <Text style={styles.modalOwnerSub}>UPI: {ownerContact.upiId}</Text>
-              </View>
-            ) : null}
-
-            {payError ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{payError}</Text>
-              </View>
-            ) : null}
-
-            <Text style={styles.inputLabel}>Amount (₹)</Text>
-            <TextInput
-              style={styles.inputField}
-              keyboardType="numeric"
-              value={payAmountInput}
-              onChangeText={(val) => {
-                setPayAmountInput(val.replace(/[^0-9]/g, ''));
-                if (payError) setPayError(null);
-              }}
-              placeholder="e.g. 15000"
-              placeholderTextColor={Palette.textMuted}
-            />
-
-            <Text style={styles.inputLabel}>Payment Mode</Text>
-            <View style={styles.modeWrap}>
-              {PAYMENT_MODES.map((mode) => {
-                const active = selectedMode === mode;
-                return (
+              <View style={[styles.modalCard, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    {payTarget === 'deposit'
+                      ? 'Pay Deposit'
+                      : payTarget === 'advance'
+                      ? 'Advance Pay'
+                      : 'Pay Monthly Rent'}
+                  </Text>
                   <TouchableOpacity
-                    key={mode}
-                    style={[styles.modeChip, active && styles.modeChipActive]}
-                    onPress={() => setSelectedMode(mode)}
+                    onPress={() => {
+                      if (!isSubmittingPay) setIsPayModalOpen(false);
+                    }}
+                    style={styles.modalCloseBtn}
                   >
-                    <Text
-                      style={[
-                        styles.modeChipText,
-                        active && styles.modeChipTextActive,
-                      ]}
-                    >
-                      {mode}
+                    <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                >
+                  {payTarget !== 'deposit' && payTarget !== 'advance' ? (
+                    <View style={styles.modalOwnerBox}>
+                      <Text style={styles.modalOwnerTitle}>
+                        Pay to: {ownerContact.accountHolder} ({ownerContact.bankName})
+                      </Text>
+                      <Text style={styles.modalOwnerSub}>UPI: {ownerContact.upiId}</Text>
+                    </View>
+                  ) : null}
+
+                  {payError ? (
+                    <View style={styles.errorBanner}>
+                      <Text style={styles.errorBannerText}>{payError}</Text>
+                    </View>
+                  ) : null}
+
+                  <Text style={styles.inputLabel}>Amount (₹)</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    keyboardType="numeric"
+                    value={payAmountInput}
+                    onChangeText={(val) => {
+                      setPayAmountInput(val.replace(/[^0-9]/g, ''));
+                      if (payError) setPayError(null);
+                    }}
+                    placeholder="e.g. 15000"
+                    placeholderTextColor={Palette.textMuted}
+                  />
+
+                  <Text style={styles.inputLabel}>Payment Mode</Text>
+                  <View style={styles.modeWrap}>
+                    {PAYMENT_MODES.map((mode) => {
+                      const active = selectedMode === mode;
+                      return (
+                        <TouchableOpacity
+                          key={mode}
+                          style={[styles.modeChip, active && styles.modeChipActive]}
+                          onPress={() => setSelectedMode(mode)}
+                        >
+                          <Text
+                            style={[
+                              styles.modeChipText,
+                              active && styles.modeChipTextActive,
+                            ]}
+                          >
+                            {mode}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.inputLabel}>Transaction Reference</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    value={referenceNote}
+                    onChangeText={setReferenceNote}
+                    placeholder="e.g. UTR / UPI Ref 430198"
+                    placeholderTextColor={Palette.textMuted}
+                  />
+
+                  <TouchableOpacity
+                    style={[styles.modalPrimaryBtn, isSubmittingPay && { opacity: 0.7 }]}
+                    onPress={() => void handleConfirmPay()}
+                    disabled={isSubmittingPay}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.modalPrimaryBtnText}>
+                      {isSubmittingPay
+                        ? 'Processing...'
+                        : payTarget === 'deposit'
+                        ? 'Confirm'
+                        : payTarget === 'advance'
+                        ? 'Confirm'
+                        : 'Confirm Payment'}
                     </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={styles.inputLabel}>Transaction Reference</Text>
-            <TextInput
-              style={styles.inputField}
-              value={referenceNote}
-              onChangeText={setReferenceNote}
-              placeholder="e.g. UTR / UPI Ref 430198"
-              placeholderTextColor={Palette.textMuted}
-            />
-
-            <TouchableOpacity
-              style={[styles.modalPrimaryBtn, isSubmittingPay && { opacity: 0.7 }]}
-              onPress={() => void handleConfirmPay()}
-              disabled={isSubmittingPay}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.modalPrimaryBtnText}>
-                {isSubmittingPay
-                  ? 'Processing...'
-                  : payTarget === 'deposit'
-                  ? 'Confirm'
-                  : payTarget === 'advance'
-                  ? 'Confirm'
-                  : 'Confirm Payment'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </KeyboardAvoidingView>
+                </ScrollView>
+              </View>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Payment Receipt Modal */}

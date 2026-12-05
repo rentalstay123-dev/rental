@@ -210,7 +210,12 @@ export default function DevStaffForm() {
   const passedOwnerId = navParams.ownerUserId as string | undefined;
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title={existing ? 'Edit Staff' : 'Add Staff'}
         subtitle="Maps to workspaces.staff"

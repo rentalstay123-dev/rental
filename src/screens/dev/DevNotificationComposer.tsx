@@ -133,7 +133,12 @@ export default function DevNotificationComposer() {
   const history = ownerWs?.notifications ?? [];
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title="Notification Composer"
         subtitle="Broadcast to all or selected residents"

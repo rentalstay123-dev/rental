@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -9,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import {
   fetchTenantCustomerWorkspaces,
@@ -311,50 +313,58 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
         />
       )}
 
-      <Modal visible={bulkRoomModal || moveMember !== null} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {moveMember ? 'Move Member to Room' : 'Bulk Assign Room'}
-            </Text>
-            <TextInput
-              style={styles.searchInput}
-              placeholder="e.g. Room 105"
-              placeholderTextColor={Palette.textMuted}
-              value={targetRoom}
-              onChangeText={setTargetRoom}
-            />
-            {roomOptions.length > 0 ? (
-              <View style={styles.chipWrap}>
-                {roomOptions.slice(0, 8).map((rn) => (
-                  <TouchableOpacity
-                    key={rn}
-                    style={styles.roomChip}
-                    onPress={() => setTargetRoom(rn)}
-                  >
-                    <Text style={styles.roomChipText}>{rn}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            ) : null}
-            <View style={styles.modalBtns}>
-              <DevButton
-                label="Cancel"
-                variant="secondary"
-                onPress={() => {
-                  setBulkRoomModal(false);
-                  setMoveMember(null);
-                }}
-              />
-              <DevButton
-                label="Assign"
-                onPress={() =>
-                  void (moveMember ? handleMoveRoom() : handleBulkAssign())
-                }
-              />
+      <Modal visible={bulkRoomModal || moveMember !== null} transparent statusBarTranslucent animationType="fade">
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                <Text style={styles.modalTitle}>
+                  {moveMember ? 'Move Member to Room' : 'Bulk Assign Room'}
+                </Text>
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="e.g. Room 105"
+                  placeholderTextColor={Palette.textMuted}
+                  value={targetRoom}
+                  onChangeText={setTargetRoom}
+                />
+                {roomOptions.length > 0 ? (
+                  <View style={styles.chipWrap}>
+                    {roomOptions.slice(0, 8).map((rn) => (
+                      <TouchableOpacity
+                        key={rn}
+                        style={styles.roomChip}
+                        onPress={() => setTargetRoom(rn)}
+                      >
+                        <Text style={styles.roomChipText}>{rn}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
+                <View style={styles.modalBtns}>
+                  <DevButton
+                    label="Cancel"
+                    variant="secondary"
+                    onPress={() => {
+                      setBulkRoomModal(false);
+                      setMoveMember(null);
+                    }}
+                  />
+                  <DevButton
+                    label="Assign"
+                    onPress={() =>
+                      void (moveMember ? handleMoveRoom() : handleBulkAssign())
+                    }
+                  />
+                </View>
+              </ScrollView>
             </View>
-          </View>
-        </View>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       <DevFormModal

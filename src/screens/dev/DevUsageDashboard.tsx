@@ -9,7 +9,8 @@ import {
 } from '../../services/devPortalService';
 import type { Tenant } from '../../types/devPortal';
 import { useDevPortal } from './DevPortalContext';
-import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevPageHeader, DevSkeletonList, DevToastBanner } from './DevUiPrimitives';
+import { useShimmerGate } from '../../components/ShimmerLoader';
 
 function formatDate(value: string | null): string {
   if (!value) return 'No expiry';
@@ -37,29 +38,39 @@ export default function DevUsageDashboard({
   const [counts, setCounts] = useState({ rooms: 0, users: 0, transactions: 0 });
   const [accessAllowed, setAccessAllowed] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(Boolean(activeTenant?.id ?? session.tenantId));
   const [toast, setToast] = useState<{ msg: string; type: 'info' | 'success' | 'error' } | null>(null);
+  const showSkeleton = useShimmerGate(loading);
 
   const tenantId = tenant?.id ?? activeTenant?.id ?? session.tenantId;
 
   const load = useCallback(async () => {
-    if (!tenantId) return;
-    const [t, owners, customers] = await Promise.all([
-      getTenantById(tenantId).catch(() => null),
-      fetchTenantOwnerWorkspaces(tenantId).catch(() => []),
-      fetchTenantCustomerWorkspaces(tenantId).catch(() => []),
-    ]);
-    if (t) {
-      setTenant(t);
-      setActiveTenant(t);
+    if (!tenantId) {
+      setLoading(false);
+      return;
     }
-    setAccessAllowed(computeAccess(t));
-    let rooms = 0;
-    let transactions = 0;
-    for (const ws of owners) {
-      rooms += Array.isArray(ws.rooms) ? ws.rooms.length : 0;
-      transactions += Array.isArray(ws.transactions) ? ws.transactions.length : 0;
+    setLoading(true);
+    try {
+      const [t, owners, customers] = await Promise.all([
+        getTenantById(tenantId).catch(() => null),
+        fetchTenantOwnerWorkspaces(tenantId).catch(() => []),
+        fetchTenantCustomerWorkspaces(tenantId).catch(() => []),
+      ]);
+      if (t) {
+        setTenant(t);
+        setActiveTenant(t);
+      }
+      setAccessAllowed(computeAccess(t));
+      let rooms = 0;
+      let transactions = 0;
+      for (const ws of owners) {
+        rooms += Array.isArray(ws.rooms) ? ws.rooms.length : 0;
+        transactions += Array.isArray(ws.transactions) ? ws.transactions.length : 0;
+      }
+      setCounts({ rooms, users: owners.length + customers.length, transactions });
+    } finally {
+      setLoading(false);
     }
-    setCounts({ rooms, users: owners.length + customers.length, transactions });
   }, [tenantId, setActiveTenant]);
 
   useEffect(() => {
@@ -157,6 +168,10 @@ export default function DevUsageDashboard({
         onDismiss={() => setToast(null)}
       />
 
+      {showSkeleton ? (
+        <DevSkeletonList count={4} />
+      ) : (
+        <>
       <DevCard>
         <View style={styles.cardHead}>
           <Text style={styles.cardHeadTitle}>Yearly Subscription</Text>
@@ -214,6 +229,8 @@ export default function DevUsageDashboard({
       {initialTab === 'billing' ? (
         <Text style={styles.footnote}>Billing is handled per yearly subscription cycle.</Text>
       ) : null}
+        </>
+      )}
     </ScrollView>
   );
 }

@@ -67,7 +67,12 @@ export default function DevExportWizard({ embedded = false }: { embedded?: boole
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       {!embedded ? (
         <DevPageHeader
           title="Export Wizard"

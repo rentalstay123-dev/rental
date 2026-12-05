@@ -46,7 +46,12 @@ export default function DevRlsTester() {
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title="RLS Policy Tester"
         subtitle="Simulates authenticated JWT sub inside rolled-back transaction"

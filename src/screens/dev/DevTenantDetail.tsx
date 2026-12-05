@@ -25,6 +25,7 @@ import DevStaffList from './DevStaffList';
 import DevTransactionList from './DevTransactionList';
 import DevUsageDashboard from './DevUsageDashboard';
 import { DevBadge, DevButton, DevCard, DevPageHeader } from './DevUiPrimitives';
+import { DetailCardPageSkeleton, SkeletonList, useShimmerGate } from '../../components/ShimmerLoader';
 
 const DETAIL_TABS = [
   'Overview',
@@ -55,34 +56,49 @@ export default function DevTenantDetail() {
   const [members, setMembers] = useState<TenantMember[]>([]);
   const [summary, setSummary] = useState<TenantSummary | null>(null);
   const [credModal, setCredModal] = useState(false);
-
   const targetId = (navParams.tenantId as string | undefined) || activeTenant?.id || session.tenantId;
+  const [loading, setLoading] = useState(Boolean(targetId));
+  const showSkeleton = useShimmerGate(loading && Boolean(targetId));
 
   useEffect(() => {
     if (!targetId) return;
-    void (async () => {
-      const [t, mems, wss, sum] = await Promise.all([
-        getTenantById(targetId).catch(() => null),
-        listTenantMembers(targetId).catch(() => []),
-        fetchTenantOwnerWorkspaces(targetId).catch(() => []),
-        fetchTenantSummary(targetId).catch(() => null),
-      ]);
-      if (t) {
-        setTenant(t);
-        setActiveTenant(t);
-      }
-      setMembers(mems);
-      setMembersCount(mems.length);
-      setSummary(sum);
-      setWorkspaces(
-        wss.map((w) => ({
-          user_id: w.user_id,
-          rooms: Array.isArray(w.rooms) ? w.rooms : [],
-          staff: Array.isArray(w.staff) ? w.staff : [],
-          transactions: Array.isArray(w.transactions) ? w.transactions : [],
-        }))
-      );
-    })();
+    let active = true;
+    const timer = setTimeout(() => {
+      if (!active) return;
+      setLoading(true);
+      void (async () => {
+        try {
+          const [t, mems, wss, sum] = await Promise.all([
+            getTenantById(targetId).catch(() => null),
+            listTenantMembers(targetId).catch(() => []),
+            fetchTenantOwnerWorkspaces(targetId).catch(() => []),
+            fetchTenantSummary(targetId).catch(() => null),
+          ]);
+          if (!active) return;
+          if (t) {
+            setTenant(t);
+            setActiveTenant(t);
+          }
+          setMembers(mems);
+          setMembersCount(mems.length);
+          setSummary(sum);
+          setWorkspaces(
+            wss.map((w) => ({
+              user_id: w.user_id,
+              rooms: Array.isArray(w.rooms) ? w.rooms : [],
+              staff: Array.isArray(w.staff) ? w.staff : [],
+              transactions: Array.isArray(w.transactions) ? w.transactions : [],
+            }))
+          );
+        } finally {
+          if (active) setLoading(false);
+        }
+      })();
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [targetId, setActiveTenant]);
 
   const renderTabBody = () => {
@@ -102,6 +118,10 @@ export default function DevTenantDetail() {
       case 'Workspaces':
         return (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14 }}>
+            {showSkeleton ? (
+              <SkeletonList count={3} />
+            ) : (
+              <>
             {workspaces.map((ws) => (
               <DevCard key={ws.user_id}>
                 <Text style={styles.wsTitle}>Workspace Owner: {ws.user_id}</Text>
@@ -117,6 +137,8 @@ export default function DevTenantDetail() {
               </DevCard>
             ))}
             {workspaces.length === 0 ? <Text style={styles.empty}>No workspaces linked to this property.</Text> : null}
+              </>
+            )}
           </ScrollView>
         );
       case 'Data Browser':
@@ -137,6 +159,10 @@ export default function DevTenantDetail() {
       default:
         return (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 14 }}>
+            {showSkeleton ? (
+              <DetailCardPageSkeleton />
+            ) : (
+              <>
             <DevCard>
               <View style={styles.ovHeader}>
                 <View style={{ flex: 1 }}>
@@ -205,6 +231,8 @@ export default function DevTenantDetail() {
                 />
               </View>
             </DevCard>
+              </>
+            )}
           </ScrollView>
         );
     }

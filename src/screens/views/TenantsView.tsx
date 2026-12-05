@@ -5,7 +5,6 @@ import {
   View,
   ScrollView,
   TouchableOpacity,
-  Platform,
   Alert,
   Modal,
   TextInput,
@@ -17,6 +16,8 @@ import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import { formatShortDate } from '../../utils/finance';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 interface TenantsViewProps {
   onBack?: () => void;
@@ -33,7 +34,7 @@ interface Resident {
 }
 
 export default function TenantsView({ onBack }: TenantsViewProps) {
-  const { rooms, upsertSingleRoom, settings, refreshWorkspace } = useAppData();
+  const { rooms, isInitialLoading, upsertSingleRoom, settings, refreshWorkspace } = useAppData();
 
   const residents: Resident[] = React.useMemo(
     () =>
@@ -70,6 +71,7 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
       setRefreshing(false);
     }
   }, [refreshWorkspace]);
+  const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
   const filteredResidents = residents.filter((r) => {
     const matchesFilter = filter === 'All' ? true : r.status === filter;
@@ -133,7 +135,7 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
   return (
     <KeyboardAvoidingView
       style={styles.outerScreen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={{ flex: 1 }}
@@ -174,6 +176,10 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
           </TouchableOpacity>
         </View>
 
+        {showSkeleton ? (
+          <ListPageSkeleton showChips chipCount={3} count={4} />
+        ) : (
+          <>
         {/* Search Bar */}
         <View style={styles.searchBar}>
           <Feather name="search" size={17} color={Palette.primary} style={styles.searchIcon} />
@@ -271,89 +277,99 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
             </View>
           );
         })}
+          </>
+        )}
         </View>
       </ScrollView>
 
       {/* Add Resident Modal */}
-      <Modal visible={isAddModalOpen} transparent animationType="fade" onRequestClose={() => setIsAddModalOpen(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
-          <TouchableWithoutFeedback onPress={() => setIsAddModalOpen(false)}>
-            <View style={styles.modalBackdrop} />
-          </TouchableWithoutFeedback>
+      <Modal
+        visible={isAddModalOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setIsAddModalOpen(false)}
+      >
+        <KeyboardModalOverlay style={styles.modalOverlay}>
+          {(cardMaxHeightStyle) => (
+            <>
+              <TouchableWithoutFeedback onPress={() => setIsAddModalOpen(false)}>
+                <View style={styles.modalBackdrop} />
+              </TouchableWithoutFeedback>
 
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Resident</Text>
-              <TouchableOpacity onPress={() => setIsAddModalOpen(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
+              <View style={[styles.modalCard, cardMaxHeightStyle]}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Add Resident</Text>
+                  <TouchableOpacity onPress={() => setIsAddModalOpen(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
+                </View>
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-            >
-              <Text style={styles.inputLabel}>Full Name</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. Ramesh Hegde"
-                placeholderTextColor={Palette.textMuted}
-                value={newName}
-                onChangeText={setNewName}
-              />
-
-              <Text style={styles.inputLabel}>Room Number</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. Room 204"
-                placeholderTextColor={Palette.textMuted}
-                value={newRoom}
-                onChangeText={setNewRoom}
-              />
-
-              <Text style={styles.inputLabel}>Monthly Rent (₹)</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. 9500"
-                placeholderTextColor={Palette.textMuted}
-                keyboardType="numeric"
-                value={newRent}
-                onChangeText={setNewRent}
-              />
-
-              <Text style={styles.inputLabel}>Phone Number</Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="Enter phone number"
-                placeholderTextColor={Palette.textMuted}
-                keyboardType="phone-pad"
-                value={newPhone}
-                onChangeText={setNewPhone}
-              />
-
-              <View style={styles.modalActionRow}>
-                <TouchableOpacity
-                  style={styles.cancelButton}
-                  onPress={() => setIsAddModalOpen(false)}
-                  activeOpacity={0.7}
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
+                  nestedScrollEnabled
                 >
-                  <Text style={styles.cancelButtonText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.saveButton}
-                  onPress={handleAddResident}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.saveButtonText}>Add Resident</Text>
-                </TouchableOpacity>
+                  <Text style={styles.inputLabel}>Full Name</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. Ramesh Hegde"
+                    placeholderTextColor={Palette.textMuted}
+                    value={newName}
+                    onChangeText={setNewName}
+                  />
+
+                  <Text style={styles.inputLabel}>Room Number</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. Room 204"
+                    placeholderTextColor={Palette.textMuted}
+                    value={newRoom}
+                    onChangeText={setNewRoom}
+                  />
+
+                  <Text style={styles.inputLabel}>Monthly Rent (₹)</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="e.g. 9500"
+                    placeholderTextColor={Palette.textMuted}
+                    keyboardType="numeric"
+                    value={newRent}
+                    onChangeText={setNewRent}
+                  />
+
+                  <Text style={styles.inputLabel}>Phone Number</Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="Enter phone number"
+                    placeholderTextColor={Palette.textMuted}
+                    keyboardType="phone-pad"
+                    value={newPhone}
+                    onChangeText={setNewPhone}
+                  />
+
+                  <View style={styles.modalActionRow}>
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => setIsAddModalOpen(false)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.cancelButtonText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.saveButton}
+                      onPress={handleAddResident}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.saveButtonText}>Add Resident</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
               </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
+            </>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
     </KeyboardAvoidingView>
   );

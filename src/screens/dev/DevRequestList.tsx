@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Palette, Radius, Typography } from '../../constants/theme';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import {
   fetchTenantOwnerWorkspaces,
   updateOwnerWorkspaceColumn,
@@ -130,37 +131,41 @@ export default function DevRequestList() {
         />
       )}
 
-      <Modal visible={assignTarget !== null} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Assign Staff Member</Text>
-            {staffNames.length === 0 ? (
-              <Text style={styles.meta}>No staff found in this property workspace.</Text>
-            ) : (
-              staffNames.map((name) => (
-                <TouchableOpacity
-                  key={name}
-                  style={styles.staffRow}
-                  onPress={() => {
-                    if (assignTarget) {
-                      void updateReq(
-                        assignTarget.id,
-                        { assignedStaff: name, status: 'In Progress' },
-                        'assign_request_staff'
-                      );
-                    }
-                    setAssignTarget(null);
-                  }}
-                >
-                  <Text style={styles.staffName}>{name}</Text>
-                </TouchableOpacity>
-              ))
-            )}
-            <View style={{ marginTop: 12, alignItems: 'flex-end' }}>
-              <DevButton label="Close" variant="secondary" onPress={() => setAssignTarget(null)} />
+      <Modal visible={assignTarget !== null} transparent statusBarTranslucent animationType="fade">
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <ScrollView showsVerticalScrollIndicator={false} nestedScrollEnabled>
+                <Text style={styles.modalTitle}>Assign Staff Member</Text>
+                {staffNames.length === 0 ? (
+                  <Text style={styles.meta}>No staff found in this property workspace.</Text>
+                ) : (
+                  staffNames.map((name) => (
+                    <TouchableOpacity
+                      key={name}
+                      style={styles.staffRow}
+                      onPress={() => {
+                        if (assignTarget) {
+                          void updateReq(
+                            assignTarget.id,
+                            { assignedStaff: name, status: 'In Progress' },
+                            'assign_request_staff'
+                          );
+                        }
+                        setAssignTarget(null);
+                      }}
+                    >
+                      <Text style={styles.staffName}>{name}</Text>
+                    </TouchableOpacity>
+                  ))
+                )}
+                <View style={{ marginTop: 12, alignItems: 'flex-end' }}>
+                  <DevButton label="Close" variant="secondary" onPress={() => setAssignTarget(null)} />
+                </View>
+              </ScrollView>
             </View>
-          </View>
-        </View>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
     </View>
   );

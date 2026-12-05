@@ -15,9 +15,11 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { PaySalaryIcon } from '../../components/CustomIcons';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import { DEFAULT_STAFF_ROLES } from '../../constants/initialData';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
+import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 import type { StaffMember, StaffShift, StaffStatus } from '../../types/appData';
 import {
   formatRupeeAmount,
@@ -94,6 +96,7 @@ function formatWhatsAppDigits(phone: string): string {
 export default function StaffView({ onBack }: StaffViewProps) {
   const {
     staff,
+    isInitialLoading,
     upsertStaff,
     removeStaff,
     payStaffSalary,
@@ -103,6 +106,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<FilterOption>('All');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const showSkeleton = useShimmerGate(isInitialLoading || isRefreshing);
   const [notice, setNotice] = useState<NoticeState | null>(null);
 
   // Add / Edit modal state
@@ -446,7 +450,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
     >
       <ScrollView
         style={styles.scrollView}
@@ -485,6 +489,10 @@ export default function StaffView({ onBack }: StaffViewProps) {
             <Text style={styles.headerTitle}>Staff</Text>
           </View>
 
+          {showSkeleton ? (
+            <ListPageSkeleton showChips chipCount={3} count={4} />
+          ) : (
+            <>
           {/* Add Staff Action Row - matching Accounts / Reports / Requests */}
           <View style={styles.addActionRow}>
             <TouchableOpacity
@@ -830,6 +838,8 @@ export default function StaffView({ onBack }: StaffViewProps) {
               })}
             </View>
           )}
+            </>
+          )}
         </View>
       </ScrollView>
 
@@ -837,14 +847,13 @@ export default function StaffView({ onBack }: StaffViewProps) {
       <Modal
         visible={formModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={closeFormModal}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
                 {editingStaff ? 'Edit Staff Member' : 'Add Staff Member'}
@@ -1147,21 +1156,21 @@ export default function StaffView({ onBack }: StaffViewProps) {
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Pay Salary Modal */}
       <Modal
         visible={Boolean(payingStaff)}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={closePayModal}
       >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Pay Staff Salary</Text>
               <TouchableOpacity
@@ -1250,7 +1259,8 @@ export default function StaffView({ onBack }: StaffViewProps) {
               </View>
             </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       {/* Delete Confirmation Modal */}

@@ -78,7 +78,12 @@ export default function DevTransactionForm() {
   };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+    >
       <DevPageHeader
         title={existing ? 'Edit Transaction' : 'Add Transaction'}
         subtitle="Maps to workspaces.transactions"

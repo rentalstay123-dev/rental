@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Palette, Radius, Typography } from '../../constants/theme';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import {
   fetchTenantCustomerWorkspaces,
   fetchTenantOwnerWorkspaces,
@@ -254,24 +256,32 @@ export default function DevRoomList({ embedded = false }: { embedded?: boolean }
         />
       )}
 
-      <Modal visible={bulkModal} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Bulk Create Rooms</Text>
-            <Text style={styles.label}>Start Number</Text>
-            <TextInput style={styles.searchInput} value={rangeStart} onChangeText={setRangeStart} keyboardType="numeric" />
-            <Text style={styles.label}>End Number</Text>
-            <TextInput style={styles.searchInput} value={rangeEnd} onChangeText={setRangeEnd} keyboardType="numeric" />
-            <Text style={styles.label}>Floor / Wing</Text>
-            <TextInput style={styles.searchInput} value={bulkWing} onChangeText={setBulkWing} />
-            <Text style={styles.label}>Monthly Rent (₹)</Text>
-            <TextInput style={styles.searchInput} value={bulkRent} onChangeText={setBulkRent} keyboardType="numeric" />
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-              <DevButton label="Cancel" variant="secondary" onPress={() => setBulkModal(false)} />
-              <DevButton label="Create Range" onPress={() => void handleBulkCreate()} />
+      <Modal visible={bulkModal} transparent statusBarTranslucent animationType="fade">
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                <Text style={styles.modalTitle}>Bulk Create Rooms</Text>
+                <Text style={styles.label}>Start Number</Text>
+                <TextInput style={styles.searchInput} value={rangeStart} onChangeText={setRangeStart} keyboardType="numeric" />
+                <Text style={styles.label}>End Number</Text>
+                <TextInput style={styles.searchInput} value={rangeEnd} onChangeText={setRangeEnd} keyboardType="numeric" />
+                <Text style={styles.label}>Floor / Wing</Text>
+                <TextInput style={styles.searchInput} value={bulkWing} onChangeText={setBulkWing} />
+                <Text style={styles.label}>Monthly Rent (₹)</Text>
+                <TextInput style={styles.searchInput} value={bulkRent} onChangeText={setBulkRent} keyboardType="numeric" />
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                  <DevButton label="Cancel" variant="secondary" onPress={() => setBulkModal(false)} />
+                  <DevButton label="Create Range" onPress={() => void handleBulkCreate()} />
+                </View>
+              </ScrollView>
             </View>
-          </View>
-        </View>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       <DevTypedConfirmModal

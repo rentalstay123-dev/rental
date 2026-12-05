@@ -23,6 +23,7 @@ import {
 import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import { serializeCsv } from '../../utils/importExport';
 import { useDevPortal } from './DevPortalContext';
+import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import {
   DevButton,
   DevCard,
@@ -346,22 +347,30 @@ export default function DevDataBrowser({ embedded = false }: { embedded?: boolea
         />
       )}
 
-      <Modal visible={editingRow !== null} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Inline JSON Edit: {editingRow?.label}</Text>
-            <TextInput
-              style={styles.jsonEditor}
-              multiline
-              value={editJsonText}
-              onChangeText={setEditJsonText}
-            />
-            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-              <DevButton label="Cancel" variant="secondary" onPress={() => setEditingRow(null)} />
-              <DevButton label="Save Row" onPress={() => void handleSaveInline()} />
+      <Modal visible={editingRow !== null} transparent statusBarTranslucent animationType="slide">
+        <KeyboardModalOverlay style={styles.modalBackdrop}>
+          {(cardMaxHeightStyle) => (
+            <View style={[styles.modalCard, cardMaxHeightStyle]}>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+              >
+                <Text style={styles.modalTitle}>Inline JSON Edit: {editingRow?.label}</Text>
+                <TextInput
+                  style={styles.jsonEditor}
+                  multiline
+                  value={editJsonText}
+                  onChangeText={setEditJsonText}
+                />
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+                  <DevButton label="Cancel" variant="secondary" onPress={() => setEditingRow(null)} />
+                  <DevButton label="Save Row" onPress={() => void handleSaveInline()} />
+                </View>
+              </ScrollView>
             </View>
-          </View>
-        </View>
+          )}
+        </KeyboardModalOverlay>
       </Modal>
 
       <DevTypedConfirmModal
