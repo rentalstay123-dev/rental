@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   TextInput,
   TouchableOpacity,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -13,6 +14,7 @@ import {
   Modal,
   TouchableWithoutFeedback,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -44,6 +46,29 @@ export default function LoginScreen({
   onOpenDevLogin,
 }: LoginScreenProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const [androidKeyboard, setAndroidKeyboard] = useState<{
+    height: number;
+    screenY: number;
+  } | null>(null);
+  const [modalOverlayHeight, setModalOverlayHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      setAndroidKeyboard({
+        height: event.endCoordinates?.height ?? 0,
+        screenY: event.endCoordinates?.screenY ?? 0,
+      });
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboard(null);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -268,15 +293,39 @@ export default function LoginScreen({
     }
   };
 
+  const modalTopPad = Math.max(insets.top, 16);
+  const modalBottomPad = Math.max(insets.bottom, 16);
+  const effectiveModalHeight = modalOverlayHeight > 0 ? modalOverlayHeight : windowHeight;
+  const androidOverlap =
+    Platform.OS === 'android' && androidKeyboard
+      ? androidKeyboard.screenY > 0
+        ? Math.max(0, effectiveModalHeight - androidKeyboard.screenY)
+        : androidKeyboard.height
+      : 0;
+  const androidModalBottomPad =
+    Platform.OS === 'android' && androidKeyboard
+      ? Math.max(modalBottomPad, androidOverlap + 12)
+      : modalBottomPad;
+  const androidModalMaxHeight =
+    Platform.OS === 'android'
+      ? Math.max(
+          220,
+          androidKeyboard
+            ? effectiveModalHeight - androidModalBottomPad - modalTopPad - 8
+            : Math.round(effectiveModalHeight * 0.88)
+        )
+      : undefined;
+
   return (
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={styles.keyboardContainer}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           {/* Logo & Brand Header (10s long-press unlocks Developer Login) */}
@@ -447,17 +496,30 @@ export default function LoginScreen({
       <Modal
         visible={isForgotModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={closeForgotModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.modalOverlay,
+            Platform.OS === 'android' && {
+              paddingTop: modalTopPad,
+              paddingBottom: androidModalBottomPad,
+            },
+          ]}
+          onLayout={(event) => setModalOverlayHeight(event.nativeEvent.layout.height)}
         >
           <TouchableWithoutFeedback onPress={closeForgotModal}>
             <View style={styles.modalBackdrop} />
           </TouchableWithoutFeedback>
-          <View style={styles.modalCard}>
+          <View
+            style={[
+              styles.modalCard,
+              androidModalMaxHeight !== undefined && { maxHeight: androidModalMaxHeight },
+            ]}
+          >
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>Reset Password</Text>
               <TouchableOpacity onPress={closeForgotModal} disabled={isModalLoading}>
@@ -465,8 +527,10 @@ export default function LoginScreen({
               </TouchableOpacity>
             </View>
             <ScrollView
+              style={styles.modalScroll}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
               bounces={false}
               contentContainerStyle={styles.modalScrollContent}
             >
@@ -516,17 +580,30 @@ export default function LoginScreen({
       <Modal
         visible={isRegisterModalVisible}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={closeRegisterModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.modalOverlay,
+            Platform.OS === 'android' && {
+              paddingTop: modalTopPad,
+              paddingBottom: androidModalBottomPad,
+            },
+          ]}
+          onLayout={(event) => setModalOverlayHeight(event.nativeEvent.layout.height)}
         >
           <TouchableWithoutFeedback onPress={closeRegisterModal}>
             <View style={styles.modalBackdrop} />
           </TouchableWithoutFeedback>
-          <View style={styles.modalCard}>
+          <View
+            style={[
+              styles.modalCard,
+              androidModalMaxHeight !== undefined && { maxHeight: androidModalMaxHeight },
+            ]}
+          >
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>Create Account</Text>
               <TouchableOpacity onPress={closeRegisterModal} disabled={isModalLoading}>
@@ -534,8 +611,10 @@ export default function LoginScreen({
               </TouchableOpacity>
             </View>
             <ScrollView
+              style={styles.modalScroll}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
               bounces={false}
               contentContainerStyle={styles.modalScrollContent}
             >
@@ -836,6 +915,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 440,
     maxHeight: '90%',
+    flexShrink: 1,
     alignSelf: 'center',
     backgroundColor: Palette.surface,
     borderRadius: Radius.md,
@@ -844,6 +924,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 22,
     paddingBottom: 14,
+  },
+  modalScroll: {
+    flexShrink: 1,
   },
   modalScrollContent: {
     paddingBottom: 8,

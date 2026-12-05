@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.rental7237.luvora",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#4B0082",
         "foregroundImage": "./assets/android-icon-foreground.png",
