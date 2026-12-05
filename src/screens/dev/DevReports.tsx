@@ -101,7 +101,7 @@ export default function DevReports() {
           const url = env.URL.createObjectURL(blob);
           const a = env.document.createElement('a');
           a.href = url;
-          a.download = `Luvora_Dev_Report_${activePeriod.id}.pdf`;
+          a.download = `Rentit_Dev_Report_${activePeriod.id}.pdf`;
           env.document.body.appendChild(a);
           a.click();
           a.remove();

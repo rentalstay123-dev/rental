@@ -265,9 +265,9 @@ function OwnerDashboardContent({ onLogout }: { onLogout?: () => void }) {
           <Feather name="menu" size={Typography.iconSize.header} color={Palette.onPrimary} />
         </TouchableOpacity>
 
-        {/* Luvora Wordmark */}
+        {/* Rentit Wordmark */}
         <View style={styles.headerBrandContainer}>
-          <Text style={styles.headerLogoText}>Luvora</Text>
+          <Text style={styles.headerLogoText}>Rentit</Text>
         </View>
 
         {/* Notification Bell */}

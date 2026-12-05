@@ -634,7 +634,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
         onClose={() => setShowLogoutConfirm(false)}
       >
         <Text style={styles.confirmBody}>
-          Are you sure you want to log out of your Luvora owner profile?
+          Are you sure you want to log out of your Rentit owner profile?
         </Text>
         <View style={styles.confirmBtnRow}>
           <TouchableOpacity

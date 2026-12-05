@@ -40,7 +40,7 @@ export default function ForceUpdateScreen({
         </View>
         <Text style={styles.title}>Update Required</Text>
         <Text style={styles.message}>
-          A newer version of Luvora ({latestVersion}) is required to continue. Please update your app from version {APP_VERSION} to at least {minVersion}.
+          A newer version of Rentit ({latestVersion}) is required to continue. Please update your app from version {APP_VERSION} to at least {minVersion}.
         </Text>
 
         <TouchableOpacity

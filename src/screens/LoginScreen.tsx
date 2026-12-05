@@ -289,7 +289,7 @@ export default function LoginScreen({
           {/* Form Card */}
           <View style={styles.cardContainer}>
             <Text style={styles.welcomeTitle}>Welcome back</Text>
-            <Text style={styles.welcomeSubtitle}>Sign in to your Luvora account</Text>
+            <Text style={styles.welcomeSubtitle}>Sign in to your Rentit account</Text>
 
             {authError ? (
               <View style={styles.errorBanner}>
@@ -451,7 +451,7 @@ export default function LoginScreen({
         onRequestClose={closeForgotModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <TouchableWithoutFeedback onPress={closeForgotModal}>
@@ -464,43 +464,50 @@ export default function LoginScreen({
                 <Feather name="x" size={20} color={Palette.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalSubtitle}>
-              Enter your email address and we will send you password reset instructions.
-            </Text>
-
-            {modalError ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{modalError}</Text>
-              </View>
-            ) : null}
-
-            <Text style={styles.inputLabel}>Registered email</Text>
-            <TextInput
-              style={styles.modalInputField}
-              placeholder="Enter your registered email address"
-              placeholderTextColor={Palette.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={forgotEmail}
-              onChangeText={(value) => {
-                setForgotEmail(value);
-                if (modalError) setModalError(null);
-              }}
-            />
-
-            <TouchableOpacity
-              style={[styles.modalPrimaryBtn, isModalLoading && styles.signInButtonDisabled]}
-              onPress={handleSendResetEmail}
-              activeOpacity={0.85}
-              disabled={isModalLoading}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+              contentContainerStyle={styles.modalScrollContent}
             >
-              {isModalLoading ? (
-                <ActivityIndicator color={Palette.surface} size="small" />
-              ) : (
-                <Text style={styles.modalPrimaryBtnText}>Send Reset Link</Text>
-              )}
-            </TouchableOpacity>
+              <Text style={styles.modalSubtitle}>
+                Enter your email address and we will send you password reset instructions.
+              </Text>
+
+              {modalError ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{modalError}</Text>
+                </View>
+              ) : null}
+
+              <Text style={styles.inputLabel}>Registered email</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Enter your registered email address"
+                placeholderTextColor={Palette.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={forgotEmail}
+                onChangeText={(value) => {
+                  setForgotEmail(value);
+                  if (modalError) setModalError(null);
+                }}
+              />
+
+              <TouchableOpacity
+                style={[styles.modalPrimaryBtn, isModalLoading && styles.signInButtonDisabled]}
+                onPress={handleSendResetEmail}
+                activeOpacity={0.85}
+                disabled={isModalLoading}
+              >
+                {isModalLoading ? (
+                  <ActivityIndicator color={Palette.surface} size="small" />
+                ) : (
+                  <Text style={styles.modalPrimaryBtnText}>Send Reset Link</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -513,7 +520,7 @@ export default function LoginScreen({
         onRequestClose={closeRegisterModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
         >
           <TouchableWithoutFeedback onPress={closeRegisterModal}>
@@ -526,120 +533,127 @@ export default function LoginScreen({
                 <Feather name="x" size={20} color={Palette.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalSubtitle}>
-              {regRole === 'customer'
-                ? 'Register as a resident / customer on Luvora.'
-                : 'Register as a property owner or manager on Luvora.'}
-            </Text>
-
-            <View style={styles.roleSwitchContainer}>
-              {(['owner', 'customer'] as UserRole[]).map((roleOption) => {
-                const isActive = regRole === roleOption;
-                return (
-                  <TouchableOpacity
-                    key={roleOption}
-                    style={[styles.roleSwitchTab, isActive && styles.roleSwitchTabActive]}
-                    onPress={() => {
-                      setRegRole(roleOption);
-                      if (modalError) setModalError(null);
-                    }}
-                    activeOpacity={0.85}
-                  >
-                    <Text
-                      style={[
-                        styles.roleSwitchText,
-                        isActive && styles.roleSwitchTextActive,
-                      ]}
-                    >
-                      {roleOption === 'owner' ? 'Owner / Admin' : 'Customer'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {modalError ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{modalError}</Text>
-              </View>
-            ) : null}
-
-            <Text style={styles.inputLabel}>Full Name</Text>
-            <TextInput
-              style={styles.modalInputField}
-              placeholder="Enter your full name"
-              placeholderTextColor={Palette.textMuted}
-              value={regName}
-              onChangeText={(value) => {
-                setRegName(value);
-                if (modalError) setModalError(null);
-              }}
-            />
-
-            <Text style={styles.inputLabel}>Email</Text>
-            <TextInput
-              style={styles.modalInputField}
-              placeholder="Enter your email address"
-              placeholderTextColor={Palette.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={regEmail}
-              onChangeText={(value) => {
-                setRegEmail(value);
-                if (modalError) setModalError(null);
-              }}
-            />
-
-            {regRole === 'customer' ? (
-              <>
-                <Text style={styles.inputLabel}>Room Number</Text>
-                <TextInput
-                  style={styles.modalInputField}
-                  placeholder="e.g. Room 102"
-                  placeholderTextColor={Palette.textMuted}
-                  value={regRoomNumber}
-                  onChangeText={setRegRoomNumber}
-                />
-              </>
-            ) : null}
-
-            <Text style={styles.inputLabel}>
-              {regRole === 'customer' ? 'Property Name (Optional)' : 'Primary Property Name'}
-            </Text>
-            <TextInput
-              style={styles.modalInputField}
-              placeholder="e.g. Sunrise Apartments"
-              placeholderTextColor={Palette.textMuted}
-              value={regProperty}
-              onChangeText={setRegProperty}
-            />
-
-            <Text style={styles.inputLabel}>Password</Text>
-            <TextInput
-              style={styles.modalInputField}
-              placeholder="Minimum 6 characters"
-              placeholderTextColor={Palette.textMuted}
-              secureTextEntry
-              value={regPassword}
-              onChangeText={(value) => {
-                setRegPassword(value);
-                if (modalError) setModalError(null);
-              }}
-            />
-
-            <TouchableOpacity
-              style={[styles.modalPrimaryBtn, isModalLoading && styles.signInButtonDisabled]}
-              onPress={handleRegisterSubmit}
-              activeOpacity={0.85}
-              disabled={isModalLoading}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              bounces={false}
+              contentContainerStyle={styles.modalScrollContent}
             >
-              {isModalLoading ? (
-                <ActivityIndicator color={Palette.surface} size="small" />
-              ) : (
-                <Text style={styles.modalPrimaryBtnText}>Register Account</Text>
-              )}
-            </TouchableOpacity>
+              <Text style={styles.modalSubtitle}>
+                {regRole === 'customer'
+                  ? 'Register as a resident / customer on Rentit.'
+                  : 'Register as a property owner or manager on Rentit.'}
+              </Text>
+
+              <View style={styles.roleSwitchContainer}>
+                {(['owner', 'customer'] as UserRole[]).map((roleOption) => {
+                  const isActive = regRole === roleOption;
+                  return (
+                    <TouchableOpacity
+                      key={roleOption}
+                      style={[styles.roleSwitchTab, isActive && styles.roleSwitchTabActive]}
+                      onPress={() => {
+                        setRegRole(roleOption);
+                        if (modalError) setModalError(null);
+                      }}
+                      activeOpacity={0.85}
+                    >
+                      <Text
+                        style={[
+                          styles.roleSwitchText,
+                          isActive && styles.roleSwitchTextActive,
+                        ]}
+                      >
+                        {roleOption === 'owner' ? 'Owner / Admin' : 'Customer'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {modalError ? (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{modalError}</Text>
+                </View>
+              ) : null}
+
+              <Text style={styles.inputLabel}>Full Name</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Enter your full name"
+                placeholderTextColor={Palette.textMuted}
+                value={regName}
+                onChangeText={(value) => {
+                  setRegName(value);
+                  if (modalError) setModalError(null);
+                }}
+              />
+
+              <Text style={styles.inputLabel}>Email</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Enter your email address"
+                placeholderTextColor={Palette.textMuted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={regEmail}
+                onChangeText={(value) => {
+                  setRegEmail(value);
+                  if (modalError) setModalError(null);
+                }}
+              />
+
+              {regRole === 'customer' ? (
+                <>
+                  <Text style={styles.inputLabel}>Room Number</Text>
+                  <TextInput
+                    style={styles.modalInputField}
+                    placeholder="e.g. Room 102"
+                    placeholderTextColor={Palette.textMuted}
+                    value={regRoomNumber}
+                    onChangeText={setRegRoomNumber}
+                  />
+                </>
+              ) : null}
+
+              <Text style={styles.inputLabel}>
+                {regRole === 'customer' ? 'Property Name (Optional)' : 'Primary Property Name'}
+              </Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="e.g. Sunrise Apartments"
+                placeholderTextColor={Palette.textMuted}
+                value={regProperty}
+                onChangeText={setRegProperty}
+              />
+
+              <Text style={styles.inputLabel}>Password</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Minimum 6 characters"
+                placeholderTextColor={Palette.textMuted}
+                secureTextEntry
+                value={regPassword}
+                onChangeText={(value) => {
+                  setRegPassword(value);
+                  if (modalError) setModalError(null);
+                }}
+              />
+
+              <TouchableOpacity
+                style={[styles.modalPrimaryBtn, isModalLoading && styles.signInButtonDisabled]}
+                onPress={handleRegisterSubmit}
+                activeOpacity={0.85}
+                disabled={isModalLoading}
+              >
+                {isModalLoading ? (
+                  <ActivityIndicator color={Palette.surface} size="small" />
+                ) : (
+                  <Text style={styles.modalPrimaryBtnText}>Register Account</Text>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -809,6 +823,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.backdrop,
     justifyContent: 'center',
     paddingHorizontal: 20,
+    paddingVertical: 20,
   },
   modalBackdrop: {
     position: 'absolute',
@@ -820,12 +835,18 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 440,
+    maxHeight: '90%',
     alignSelf: 'center',
     backgroundColor: Palette.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: 22,
+    paddingHorizontal: 22,
+    paddingTop: 22,
+    paddingBottom: 14,
+  },
+  modalScrollContent: {
+    paddingBottom: 8,
   },
   modalHeaderRow: {
     flexDirection: 'row',

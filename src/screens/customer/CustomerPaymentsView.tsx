@@ -153,7 +153,7 @@ export default function CustomerPaymentsView({
       const html = `
         <html>
           <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; color: #17121D;">
-            <h1 style="color: #4B0082; margin-bottom: 4px;">Luvora Rent Receipt</h1>
+            <h1 style="color: #4B0082; margin-bottom: 4px;">Rentit Rent Receipt</h1>
             <p style="color: #000000; margin-top: 0;">${escapeHtml(profile.propertyName)}</p>
             <hr style="border: none; border-top: 1px solid #E6DFEC; margin: 20px 0;" />
             <p><strong>Receipt ID:</strong> ${escapeHtml(record.id)}</p>

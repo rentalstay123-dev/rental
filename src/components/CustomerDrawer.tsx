@@ -112,7 +112,7 @@ export default function CustomerDrawer({
                 resizeMode="contain"
               />
               <View style={styles.brandTextCol}>
-                <Text style={styles.brandTitle}>Luvora</Text>
+                <Text style={styles.brandTitle}>Rentit</Text>
                 {roomNumber ? (
                   <Text style={styles.brandSub}>{roomNumber}</Text>
                 ) : null}

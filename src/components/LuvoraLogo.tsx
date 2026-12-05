@@ -26,7 +26,7 @@ export default function LuvoraLogo({
       </View>
       {showText && (
         <Text style={[styles.brandTitle, { color: textColor }]}>
-          Luvora
+          Rentit
         </Text>
       )}
     </View>

@@ -272,7 +272,7 @@ export default function DevPortalNavigator({
           >
             <Feather name="shield" size={16} color={Palette.onPrimary} />
             <View>
-              <Text style={styles.topBarTitle}>Luvora Dev Portal</Text>
+              <Text style={styles.topBarTitle}>Rentit Dev Portal</Text>
               <Text style={styles.topBarSub}>
                 {session.role} {activeTenant ? `· ${activeTenant.slug}` : ''}
               </Text>

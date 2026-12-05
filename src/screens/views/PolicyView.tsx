@@ -476,7 +476,7 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
               <div class="sig-block"><strong>${escapeHtml(ownerName)}</strong><br />Landlord Signature</div>
               <div class="sig-block"><strong>Tenant Signature</strong><br />Room No: ________________</div>
             </div>
-            <div class="footer">Generated via Luvora Property Management</div>
+            <div class="footer">Generated via Rentit Property Management</div>
           </body>
         </html>
       `;

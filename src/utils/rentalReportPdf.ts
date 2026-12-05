@@ -94,7 +94,7 @@ export function buildPlainTextReport(
   occupancy: ReportOccupancyStats
 ): string {
   return [
-    'LUVORA RENTAL MANAGEMENT - RENTAL INCOME REPORT',
+    'RENTIT RENTAL MANAGEMENT - RENTAL INCOME REPORT',
     `Reporting period: ${data.fullTitle} (As of ${data.asOfDate})`,
     '========================================',
     '1. EXECUTIVE SUMMARY',
@@ -165,7 +165,7 @@ export function buildRentalIncomeHtmlReport(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Luvora ${escapeHtml(cadence)} Rental Income Report</title>
+<title>Rentit ${escapeHtml(cadence)} Rental Income Report</title>
 <style>
   @page { size: A4; margin: 16mm 14mm; }
   * { box-sizing: border-box; }
@@ -206,7 +206,7 @@ export function buildRentalIncomeHtmlReport(
     <div>
       <div class="top-header">
         <div>
-          <div class="brand-title">Luvora</div>
+          <div class="brand-title">Rentit</div>
           <div class="brand-sub">RENTAL MANAGEMENT</div>
         </div>
         <div class="report-meta">
@@ -261,7 +261,7 @@ export function buildRentalIncomeHtmlReport(
       </table>
     </div>
     <div class="page-footer">
-      <span>Luvora Rental Management | ${escapeHtml(cadence)} report (Till ${escapeHtml(data.asOfDate)})</span>
+      <span>Rentit Rental Management | ${escapeHtml(cadence)} report (Till ${escapeHtml(data.asOfDate)})</span>
       <span>Page 1</span>
     </div>
   </div>
@@ -291,7 +291,7 @@ export function buildRentalIncomeHtmlReport(
       </div>
     </div>
     <div class="page-footer">
-      <span>Luvora Rental Management | ${escapeHtml(cadence)} report (Till ${escapeHtml(data.asOfDate)})</span>
+      <span>Rentit Rental Management | ${escapeHtml(cadence)} report (Till ${escapeHtml(data.asOfDate)})</span>
       <span>Page 2</span>
     </div>
   </div>
@@ -385,7 +385,7 @@ export function buildRentalIncomePdfBytes(
   const p1 = new PdfCanvas();
 
   // Page 1 Header
-  p1.text('Luvora', 42, 60, 22, true, 0.09, 0.07, 0.11);
+  p1.text('Rentit', 42, 60, 22, true, 0.09, 0.07, 0.11);
   p1.text('RENTAL MANAGEMENT', 42, 74, 8.5, true, 0.41, 0.38, 0.44);
   p1.text('RENTAL INCOME REPORT', 553, 56, 10.5, true, 0.09, 0.07, 0.11, 'right');
   p1.text(`Reporting period: ${data.fullTitle}`, 553, 70, 9, false, 0.41, 0.38, 0.44, 'right');
@@ -530,7 +530,7 @@ export function buildRentalIncomePdfBytes(
 
   // Page 1 Footer
   p1.line(42, 796, 553, 796, 0.82, 0.82, 0.85, 0.75);
-  p1.text(`Luvora Rental Management | ${cadence} report (Till ${data.asOfDate})`, 42, 812, 8.5, false, 0.41, 0.38, 0.44);
+  p1.text(`Rentit Rental Management | ${cadence} report (Till ${data.asOfDate})`, 42, 812, 8.5, false, 0.41, 0.38, 0.44);
   p1.text('Page 1', 553, 812, 8.5, false, 0.41, 0.38, 0.44, 'right');
 
   // Page 2
@@ -592,7 +592,7 @@ export function buildRentalIncomePdfBytes(
   p2.text('Name / Date', 310, 322, 9, false, 0.41, 0.38, 0.44);
 
   p2.line(42, 796, 553, 796, 0.82, 0.82, 0.85, 0.75);
-  p2.text(`Luvora Rental Management | ${cadence} report (Till ${data.asOfDate})`, 42, 812, 8.5, false, 0.41, 0.38, 0.44);
+  p2.text(`Rentit Rental Management | ${cadence} report (Till ${data.asOfDate})`, 42, 812, 8.5, false, 0.41, 0.38, 0.44);
   p2.text('Page 2', 553, 812, 8.5, false, 0.41, 0.38, 0.44, 'right');
 
   const s1 = p1.toStream();

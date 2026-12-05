@@ -119,7 +119,7 @@ export default function CustomerRulesAndDocsView({
             <p><strong>5. House Rules:</strong> The tenant agrees to observe community quiet hours, cleanliness standards, and building security rules.</p>
 
             <div class="footer">
-              Generated via Luvora Resident Portal · Verified Digital Copy
+              Generated via Rentit Resident Portal · Verified Digital Copy
             </div>
           </body>
         </html>

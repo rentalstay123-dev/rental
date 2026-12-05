@@ -27,7 +27,7 @@ export default function DevConfigEditor({ embedded = false }: { embedded?: boole
   const [logoUrl, setLogoUrl] = useState(activeTenant?.logo_url ?? '');
   const [rentCycleDay, setRentCycleDay] = useState('1st of month');
   const [welcomeSubject, setWelcomeSubject] = useState(
-    activeTenant?.config?.emailTemplates?.welcomeSubject ?? 'Welcome to Luvora'
+    activeTenant?.config?.emailTemplates?.welcomeSubject ?? 'Welcome to Rentit'
   );
   const [maintenanceMode, setMaintenanceMode] = useState(activeTenant?.maintenance_mode ?? false);
   const [maintenanceMessage, setMaintenanceMessage] = useState(

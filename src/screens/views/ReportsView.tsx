@@ -144,7 +144,7 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
     const targetPeriod =
       targetCadence === cadence ? activePeriod : targetList[targetList.length - 1];
     const safeName = targetPeriod.id.replace(/[^a-z0-9-_]/gi, '_');
-    const pdfFileName = `Luvora_Rental_Income_Report_${targetCadence}_${safeName}.pdf`;
+    const pdfFileName = `Rentit_Rental_Income_Report_${targetCadence}_${safeName}.pdf`;
 
     try {
       if (Platform.OS === 'web') {

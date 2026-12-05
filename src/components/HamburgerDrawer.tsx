@@ -120,7 +120,7 @@ export default function HamburgerDrawer({
                 style={styles.logoImage}
                 resizeMode="contain"
               />
-              <Text style={styles.brandTitle}>Luvora</Text>
+              <Text style={styles.brandTitle}>Rentit</Text>
             </View>
 
             {/* Close Button */}

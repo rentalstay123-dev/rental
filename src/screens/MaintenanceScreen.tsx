@@ -35,7 +35,7 @@ export default function MaintenanceScreen({
         <Text style={styles.title}>{"We'll be right back"}</Text>
         <Text style={styles.message}>
           {message?.trim() ||
-            'Luvora is currently undergoing scheduled maintenance to improve your experience.'}
+            'Rentit is currently undergoing scheduled maintenance to improve your experience.'}
         </Text>
 
         {formattedEta ? (

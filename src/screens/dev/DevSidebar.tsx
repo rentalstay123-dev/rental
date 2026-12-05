@@ -39,7 +39,7 @@ export default function DevSidebar({
             <Feather name="shield" size={18} color={Palette.onPrimary} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.brandTitle}>Luvora</Text>
+            <Text style={styles.brandTitle}>Rentit</Text>
             <Text style={styles.brandSub}>Dev Portal</Text>
           </View>
         </View>

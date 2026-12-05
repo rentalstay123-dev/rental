@@ -656,7 +656,7 @@ export default function RoomsView({
         const url = webEnv.URL.createObjectURL(blob);
         const link = webEnv.document.createElement('a');
         link.href = url;
-        link.download = 'luvora_rooms_template.csv';
+        link.download = 'rentit_rooms_template.csv';
         link.click();
         webEnv.URL.revokeObjectURL?.(url);
         return;
@@ -665,7 +665,7 @@ export default function RoomsView({
     const sampleParsed = parseRoomsCsvImport(ROOMS_CSV_TEMPLATE, rooms, {
       existingRoomTypes: roomTypes,
     });
-    setCsvFileName('luvora_rooms_template.csv');
+    setCsvFileName('rentit_rooms_template.csv');
     setCsvResult(sampleParsed);
     setCsvError(null);
   };

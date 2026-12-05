@@ -165,7 +165,7 @@ function CustomerDashboardContent({ onLogout }: { onLogout?: () => void }) {
         </TouchableOpacity>
 
         <View style={styles.headerBrandContainer}>
-          <Text style={styles.headerLogoText}>Luvora</Text>
+          <Text style={styles.headerLogoText}>Rentit</Text>
         </View>
 
         <TouchableOpacity
