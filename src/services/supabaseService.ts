@@ -624,33 +624,51 @@ export async function saveRoomsFullList(uid: string, rooms: RoomItem[]): Promise
   );
 }
 
-export async function deleteRoomAndRelated(
+export async function deleteRoomsAndRelated(
   uid: string,
-  roomId: string,
-  roomNumber: string
+  roomIds: string[],
+  roomNumbers: string[],
+  updatedSettings?: WorkspaceSettings
 ): Promise<void> {
+  if (roomIds.length === 0 && !updatedSettings) return;
+  const idSet = new Set(roomIds);
+  const numSet = new Set(roomNumbers);
   await mutateOwnerWorkspace(
     uid,
     (prev) => {
-      const nextRooms = prev.rooms.filter((r) => r.id !== roomId);
+      const nextRooms = prev.rooms.filter((r) => !idSet.has(r.id));
       const nextRent = { ...prev.rent_records };
-      delete nextRent[roomId];
       const nextDeposits = { ...prev.deposits };
-      delete nextDeposits[roomNumber];
-      delete nextDeposits[roomId];
+      roomIds.forEach((id) => {
+        delete nextRent[id];
+        delete nextDeposits[id];
+      });
+      numSet.forEach((num) => {
+        delete nextDeposits[num];
+      });
       return {
         ...prev,
+        ...(updatedSettings ? { settings: updatedSettings } : {}),
         rooms: nextRooms,
         rent_records: nextRent,
         deposits: nextDeposits,
       };
     },
     (updated) => ({
+      ...(updatedSettings ? { settings: updated.settings } : {}),
       rooms: updated.rooms,
       rent_records: updated.rent_records,
       deposits: updated.deposits,
     })
   );
+}
+
+export async function deleteRoomAndRelated(
+  uid: string,
+  roomId: string,
+  roomNumber: string
+): Promise<void> {
+  await deleteRoomsAndRelated(uid, [roomId], [roomNumber]);
 }
 
 export async function upsertRentMeta(uid: string, meta: RoomRentMeta): Promise<void> {

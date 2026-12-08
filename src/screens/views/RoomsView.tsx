@@ -21,6 +21,7 @@ import { Palette, Radius, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import { RoomsBedIcon } from '../../components/CustomIcons';
 import { ListPageSkeleton, SkeletonList, useShimmerGate } from '../../components/ShimmerLoader';
+import type { UnitCategory } from '../../types/appData';
 import {
   parseRoomsCsvImport,
   ParsedRoomsCsvImportResult,
@@ -38,7 +39,8 @@ export interface RoomsViewProps {
 }
 
 export type FurnishedStatus = 'Fully Furnished' | 'Semi-Furnished' | 'Unfurnished';
-export type BookingType = 'Family' | 'Bachelor';
+export type BookingType = 'Family' | 'Bachelor' | 'Business' | 'Individual';
+export type { UnitCategory };
 
 export interface RoomMember {
   id: string;
@@ -53,11 +55,13 @@ export interface RoomMember {
 export interface RoomItem {
   id: string;
   roomNumber: string;
+  unitCategory?: UnitCategory;
   floor?: string;
   wing: string;
   type: string;
   monthlyRent: string;
   depositAmount: string;
+  pendingBalance?: string;
   status: 'Occupied' | 'Rent due' | 'Vacant';
   joinedDate?: string;
   roomsCount?: number;
@@ -145,19 +149,71 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
       'Ceiling Fan',
     ],
   },
+  shop: {
+    roomsCount: 1,
+    bathrooms: 1,
+    balconies: 0,
+    furnished: 'Unfurnished',
+    areaSqFt: '450 sq ft',
+    furnishings: [
+      'Rolling Shutter',
+      'Commercial Power Meter',
+      'Water Connection',
+      'Customer Parking',
+      'LED Lighting',
+    ],
+  },
+};
+
+const COMMERCIAL_TYPE_KEYWORDS = [
+  'shop',
+  'showroom',
+  'office',
+  'godown',
+  'kiosk',
+  'stall',
+  'store',
+  'commercial',
+  'warehouse',
+  'boutique',
+  'clinic',
+  'salon',
+];
+
+export const isCommercialType = (typeName?: string): boolean => {
+  if (!typeName) return false;
+  const lower = typeName.trim().toLowerCase();
+  return COMMERCIAL_TYPE_KEYWORDS.some((kw) => lower.includes(kw));
+};
+
+export const isShopUnit = (
+  unit: Pick<RoomItem, 'unitCategory' | 'type' | 'floor' | 'wing'>,
+  places: string[] = []
+): boolean => {
+  if (unit.unitCategory === 'shop') return true;
+  if (unit.unitCategory === 'room') return false;
+  if (places.length > 0) {
+    const unitLoc = (unit.floor || unit.wing?.split('·')[0] || '').trim().toLowerCase();
+    if (unitLoc && places.some((p) => p.trim().toLowerCase() === unitLoc)) {
+      return true;
+    }
+  }
+  return isCommercialType(unit.type);
 };
 
 export const getRoomSpecs = (room: RoomItem): ResolvedRoomSpecs => {
   const normalized = room.type.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-  const fallback =
-    DEFAULT_SPECS_BY_TYPE[normalized] ||
-    (normalized.includes('3bhk')
-      ? DEFAULT_SPECS_BY_TYPE['3bhk']
-      : normalized.includes('2bhk')
-        ? DEFAULT_SPECS_BY_TYPE['2bhk']
-        : normalized.includes('studio') || normalized.includes('1rk')
-          ? DEFAULT_SPECS_BY_TYPE.studio1rk
-          : DEFAULT_SPECS_BY_TYPE['1bhk']);
+  const isShop = isShopUnit(room);
+  const fallback = isShop
+    ? DEFAULT_SPECS_BY_TYPE.shop
+    : DEFAULT_SPECS_BY_TYPE[normalized] ||
+      (normalized.includes('3bhk')
+        ? DEFAULT_SPECS_BY_TYPE['3bhk']
+        : normalized.includes('2bhk')
+          ? DEFAULT_SPECS_BY_TYPE['2bhk']
+          : normalized.includes('studio') || normalized.includes('1rk')
+            ? DEFAULT_SPECS_BY_TYPE.studio1rk
+            : DEFAULT_SPECS_BY_TYPE['1bhk']);
 
   return {
     roomsCount: room.roomsCount ?? fallback.roomsCount,
@@ -217,9 +273,13 @@ export const matchesFloorName = (a?: string, b?: string): boolean => {
   const normA = formatFloorLabel(a).toLowerCase();
   const normB = formatFloorLabel(b).toLowerCase();
   if (normA === normB) return true;
-  const numA = extractFloorNumber(a);
-  const numB = extractFloorNumber(b);
-  if (numA !== null && numB !== null) return numA === numB;
+  const isFloorStyle = (val: string) =>
+    /^(ground(\s*floor)?|floor\s*\d+|\d+(?:st|nd|rd|th)?(\s*floor)?)$/i.test(val.trim());
+  if (isFloorStyle(a) && isFloorStyle(b)) {
+    const numA = extractFloorNumber(a);
+    const numB = extractFloorNumber(b);
+    if (numA !== null && numB !== null) return numA === numB;
+  }
   return false;
 };
 
@@ -283,6 +343,18 @@ export const getDefaultNextRoomNumber = (
   return `Room ${candidate}`;
 };
 
+export const getDefaultNextShopNumber = (placeName: string, rooms: RoomItem[]): string => {
+  const placeShops = rooms.filter(
+    (r) => matchesFloorName(getRoomFloor(r), placeName) || isShopUnit(r)
+  );
+  const existingLabels = new Set(rooms.map((r) => r.roomNumber.trim().toLowerCase()));
+  let idx = Math.max(1, placeShops.filter((r) => matchesFloorName(getRoomFloor(r), placeName)).length + 1);
+  while (existingLabels.has(`shop ${idx}`)) {
+    idx += 1;
+  }
+  return `Shop ${idx}`;
+};
+
 export const sortRoomNumbers = (a: RoomItem, b: RoomItem): number => {
   const numA = parseInt(a.roomNumber.replace(/[^0-9]/g, ''), 10);
   const numB = parseInt(b.roomNumber.replace(/[^0-9]/g, ''), 10);
@@ -317,7 +389,9 @@ interface BookingReceipt {
   bookingType: BookingType;
   memberNames: string[];
   monthlyRent: string;
+  pendingBalance?: string;
   joinedDate: string;
+  isShop?: boolean;
 }
 
 interface ConfirmDialogState {
@@ -335,7 +409,8 @@ const createEmptyMemberDraft = (): BookingMemberDraft => ({
 });
 
 const createBookedResident = (
-  draft: BookingMemberDraft
+  draft: BookingMemberDraft,
+  isShop = false
 ): { member: RoomMember; joinedDate: string } => {
   const now = new Date();
   return {
@@ -347,9 +422,9 @@ const createBookedResident = (
     member: {
       id: `${now.getTime()}-1`,
       name: draft.name.trim(),
-      role: 'Primary Resident',
+      role: isShop ? 'Primary Tenant' : 'Primary Resident',
       phone: draft.phone.trim(),
-      documentName: draft.documentName.trim(),
+      documentName: draft.documentName.trim() || undefined,
       documentUri: draft.documentUri || undefined,
     },
   };
@@ -376,7 +451,7 @@ export default function RoomsView({
   floors: propFloors,
   onBack,
 }: RoomsViewProps) {
-  const { refreshWorkspace, settings, updateSettings, isInitialLoading } = useAppData();
+  const { rooms: ctxRooms, removeRoom, refreshWorkspace, settings, updateSettings, isInitialLoading } = useAppData();
 
   const [localRooms, setLocalRooms] = useState<RoomItem[]>(INITIAL_ROOMS);
   const rooms = propRooms || localRooms;
@@ -387,8 +462,10 @@ export default function RoomsView({
 
   const [localFloors] = useState<string[]>(INITIAL_FLOORS);
   const floors = propFloors || localFloors;
+  const places = React.useMemo(() => settings.places ?? [], [settings.places]);
 
   const [selectedFloor, setSelectedFloor] = useState<string | null>(null);
+  const [selectedGroupIsPlace, setSelectedGroupIsPlace] = useState(false);
   const [selectedRoomType, setSelectedRoomType] = useState<string | null>(null);
   const [filter, setFilter] = useState<'All' | 'Occupied' | 'Vacant'>('All');
   const [expandedRoomId, setExpandedRoomId] = useState<string | null>(null);
@@ -411,10 +488,14 @@ export default function RoomsView({
   const [isEditingFinancials, setIsEditingFinancials] = useState(false);
   const [editRent, setEditRent] = useState('');
   const [editDeposit, setEditDeposit] = useState('');
+  const [editPendingBalance, setEditPendingBalance] = useState('0');
 
   // Book Room form state
   const [bookingType, setBookingType] = useState<BookingType>('Family');
   const [bookingMember, setBookingMember] = useState<BookingMemberDraft>(createEmptyMemberDraft);
+  const [bookingRentInput, setBookingRentInput] = useState('');
+  const [bookingDepositInput, setBookingDepositInput] = useState('');
+  const [bookingPendingBalanceInput, setBookingPendingBalanceInput] = useState('0');
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingReceipt, setBookingReceipt] = useState<BookingReceipt | null>(null);
 
@@ -433,33 +514,53 @@ export default function RoomsView({
   const activeRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const effectiveScreen = activeScreen !== 'main' && !activeRoom ? 'main' : activeScreen;
 
-  const displayFloors = React.useMemo(() => {
-    const list = [...floors];
-    rooms.forEach((r) => {
-      const rf = getRoomFloor(r);
-      if (!list.some((f) => matchesFloorName(f, rf))) {
-        list.push(rf);
-      }
-    });
-    return list;
-  }, [floors, rooms]);
+  const displayPlaces = React.useMemo(() => [...places], [places]);
 
-  const totalOccupiedCount = rooms.filter(
+  const displayFloors = React.useMemo(
+    () => floors.filter((f) => !displayPlaces.some((p) => matchesFloorName(p, f))),
+    [floors, displayPlaces]
+  );
+
+  const shopUnits = React.useMemo(
+    () =>
+      rooms.filter(
+        (r) =>
+          isShopUnit(r, displayPlaces) &&
+          displayPlaces.some((p) => matchesFloorName(p, getRoomFloor(r)))
+      ),
+    [rooms, displayPlaces]
+  );
+  const roomUnits = React.useMemo(
+    () =>
+      rooms.filter(
+        (r) =>
+          !isShopUnit(r, displayPlaces) &&
+          displayFloors.some((f) => matchesFloorName(f, getRoomFloor(r)))
+      ),
+    [rooms, displayPlaces, displayFloors]
+  );
+  const visibleRooms = React.useMemo(
+    () => [...shopUnits, ...roomUnits],
+    [shopUnits, roomUnits]
+  );
+
+  const totalOccupiedCount = visibleRooms.filter(
     (r) => r.status === 'Occupied' || r.status === 'Rent due'
   ).length;
-  const totalVacantCount = rooms.filter((r) => r.status === 'Vacant').length;
+  const totalVacantCount = visibleRooms.filter((r) => r.status === 'Vacant').length;
 
   const currentFloorRooms = React.useMemo(() => {
     if (!selectedFloor) return [];
-    return rooms.filter((r) => matchesFloorName(getRoomFloor(r), selectedFloor));
-  }, [selectedFloor, rooms]);
+    const pool = selectedGroupIsPlace ? shopUnits : roomUnits;
+    return pool.filter((r) => matchesFloorName(getRoomFloor(r), selectedFloor));
+  }, [selectedFloor, selectedGroupIsPlace, shopUnits, roomUnits]);
   const floorOccupiedCount = currentFloorRooms.filter(
     (r) => r.status === 'Occupied' || r.status === 'Rent due'
   ).length;
   const floorVacantCount = currentFloorRooms.filter((r) => r.status === 'Vacant').length;
 
   const floorRoomTypes = React.useMemo(() => {
-    if (!selectedFloor) return [];
+    if (!selectedFloor || selectedGroupIsPlace) return [];
     const matching = roomTypes.filter((type) =>
       currentFloorRooms.some((r) => matchesRoomType(r.type, type))
     );
@@ -469,14 +570,18 @@ export default function RoomsView({
       }
     });
     return matching;
-  }, [selectedFloor, roomTypes, currentFloorRooms]);
+  }, [selectedFloor, selectedGroupIsPlace, roomTypes, currentFloorRooms]);
 
-  const currentTypeRooms =
-    selectedFloor && selectedRoomType
-      ? currentFloorRooms
-          .filter((r) => matchesRoomType(r.type, selectedRoomType))
-          .sort(sortRoomNumbers)
-      : [];
+  const currentTypeRooms = React.useMemo(() => {
+    if (!selectedFloor) return [];
+    if (selectedGroupIsPlace) {
+      return [...currentFloorRooms].sort(sortRoomNumbers);
+    }
+    if (!selectedRoomType) return [];
+    return currentFloorRooms
+      .filter((r) => matchesRoomType(r.type, selectedRoomType))
+      .sort(sortRoomNumbers);
+  }, [selectedFloor, selectedGroupIsPlace, selectedRoomType, currentFloorRooms]);
   const typeOccupiedCount = currentTypeRooms.filter(
     (r) => r.status === 'Occupied' || r.status === 'Rent due'
   ).length;
@@ -497,8 +602,18 @@ export default function RoomsView({
   };
 
   const handleOpenBook = (room: RoomItem, from: 'main' | 'details') => {
-    setBookingType('Family');
+    const existingRentDigits = room.monthlyRent.replace(/[^0-9]/g, '');
+    const existingDepositDigits = room.depositAmount.replace(/[^0-9]/g, '');
+    const existingPendingDigits = (room.pendingBalance || '').replace(/[^0-9]/g, '');
+    const existingRentNum = parseInt(existingRentDigits, 10) || 0;
+    const existingDepositNum = parseInt(existingDepositDigits, 10) || 0;
+    const existingPendingNum = parseInt(existingPendingDigits, 10) || 0;
+
+    setBookingType(isShopUnit(room, displayPlaces) ? 'Business' : 'Family');
     setBookingMember(createEmptyMemberDraft());
+    setBookingRentInput(existingRentNum > 0 ? String(existingRentNum) : '');
+    setBookingDepositInput(existingDepositNum > 0 ? String(existingDepositNum) : '');
+    setBookingPendingBalanceInput(String(existingPendingNum));
     setBookingError(null);
     setStatusNotice(null);
     setActiveRoomId(room.id);
@@ -508,8 +623,10 @@ export default function RoomsView({
 
   const handleStartEditFinancials = () => {
     if (!activeRoom) return;
+    const pendingNum = parseInt((activeRoom.pendingBalance || '').replace(/[^0-9]/g, ''), 10) || 0;
     setEditRent(activeRoom.monthlyRent.replace(/[^0-9]/g, ''));
     setEditDeposit(activeRoom.depositAmount.replace(/[^0-9]/g, ''));
+    setEditPendingBalance(String(pendingNum));
     setIsEditingFinancials(true);
   };
 
@@ -517,6 +634,8 @@ export default function RoomsView({
     if (!activeRoom) return;
     const cleanRent = editRent.replace(/[^0-9]/g, '');
     const cleanDeposit = editDeposit.replace(/[^0-9]/g, '');
+    const cleanPending = editPendingBalance.replace(/[^0-9]/g, '');
+    const pendingNum = cleanPending ? Number(cleanPending) : 0;
 
     const newRentFormatted = cleanRent
       ? `₹${Number(cleanRent).toLocaleString('en-IN')}`
@@ -524,16 +643,18 @@ export default function RoomsView({
     const newDepositFormatted = cleanDeposit
       ? `₹${Number(cleanDeposit).toLocaleString('en-IN')}`
       : activeRoom.depositAmount;
+    const newPendingFormatted = `₹${pendingNum.toLocaleString('en-IN')}`;
 
     const updatedRoom: RoomItem = {
       ...activeRoom,
       monthlyRent: newRentFormatted,
       depositAmount: newDepositFormatted,
+      pendingBalance: newPendingFormatted,
     };
 
     setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
     setIsEditingFinancials(false);
-    setStatusNotice(`Updated rent and deposit for ${activeRoom.roomNumber}.`);
+    setStatusNotice(`Updated financial details for ${activeRoom.roomNumber}.`);
   };
 
   const updateMemberDraft = (patch: Partial<BookingMemberDraft>) => {
@@ -569,23 +690,42 @@ export default function RoomsView({
     if (!activeRoom) return;
 
     if (!bookingMember.name.trim()) {
-      setBookingError('Please enter resident name.');
+      setBookingError(
+        isShopUnit(activeRoom, displayPlaces)
+          ? 'Please enter shopkeeper or business name.'
+          : 'Please enter resident name.'
+      );
       return;
     }
     if (!bookingMember.phone.trim()) {
-      setBookingError('Please enter resident contact number.');
-      return;
-    }
-    if (!bookingMember.documentName.trim()) {
-      setBookingError('Please upload an ID document.');
+      setBookingError('Please enter contact number.');
       return;
     }
 
-    const { member, joinedDate } = createBookedResident(bookingMember);
+    const cleanRentDigits = bookingRentInput.replace(/[^0-9]/g, '');
+    const cleanDepositDigits = bookingDepositInput.replace(/[^0-9]/g, '');
+    const cleanPendingDigits = bookingPendingBalanceInput.replace(/[^0-9]/g, '');
+    const pendingBalanceNum = cleanPendingDigits ? Number(cleanPendingDigits) : 0;
+    const nextMonthlyRent = cleanRentDigits
+      ? `₹${Number(cleanRentDigits).toLocaleString('en-IN')}`
+      : activeRoom.monthlyRent;
+    const nextDepositAmount = cleanDepositDigits
+      ? `₹${Number(cleanDepositDigits).toLocaleString('en-IN')}`
+      : activeRoom.depositAmount;
+    const nextPendingBalance = `₹${pendingBalanceNum.toLocaleString('en-IN')}`;
+
+    const isPlaceUnit = isShopUnit(activeRoom, displayPlaces);
+    const { member, joinedDate } = createBookedResident(
+      bookingMember,
+      isPlaceUnit
+    );
     const newMembers: RoomMember[] = [member];
 
     const updatedRoom: RoomItem = {
       ...activeRoom,
+      monthlyRent: nextMonthlyRent,
+      depositAmount: nextDepositAmount,
+      pendingBalance: nextPendingBalance,
       status: 'Occupied',
       bookingType,
       joinedDate,
@@ -599,8 +739,10 @@ export default function RoomsView({
       type: activeRoom.type,
       bookingType,
       memberNames: newMembers.map((m) => m.name),
-      monthlyRent: activeRoom.monthlyRent,
+      monthlyRent: nextMonthlyRent,
+      pendingBalance: pendingBalanceNum > 0 ? nextPendingBalance : undefined,
       joinedDate,
+      isShop: isPlaceUnit,
     });
   };
 
@@ -617,6 +759,7 @@ export default function RoomsView({
         const updatedRoom: RoomItem = {
           ...activeRoom,
           status: updatedStatus,
+          pendingBalance: updatedMembers.length > 0 ? activeRoom.pendingBalance : '₹0',
           bookingType: updatedMembers.length > 0 ? activeRoom.bookingType : undefined,
           joinedDate: updatedMembers.length > 0 ? activeRoom.joinedDate : undefined,
           members: updatedMembers,
@@ -628,12 +771,17 @@ export default function RoomsView({
   };
 
   const handleRequestDeleteRoom = (room: RoomItem) => {
+    const isShop = isShopUnit(room, displayPlaces);
     setConfirmDialog({
-      title: 'Delete Room',
+      title: isShop ? 'Delete Shop' : 'Delete Room',
       message: `Delete ${room.roomNumber}? This action cannot be undone.`,
-      confirmLabel: 'Delete Room',
+      confirmLabel: isShop ? 'Delete Shop' : 'Delete Room',
       onConfirm: () => {
-        setRooms(rooms.filter((r) => r.id !== room.id));
+        if (propRooms && propRooms !== ctxRooms && propSetRooms) {
+          setRooms(rooms.filter((r) => r.id !== room.id));
+        } else {
+          void removeRoom(room);
+        }
         if (expandedRoomId === room.id) setExpandedRoomId(null);
         setActiveRoomId(null);
         setActiveScreen('main');
@@ -730,34 +878,45 @@ export default function RoomsView({
 
     setRooms(nextRooms);
 
-    // Sync any newly discovered floors or room types into workspace settings
+    // Sync any newly discovered floors, places, or unit types into workspace settings
     const importedRooms = [...toAdd, ...toUpdate];
     const nextFloors = [...settings.floors];
+    const nextPlaces = [...(settings.places ?? [])];
     const nextRoomTypes = [...settings.roomTypes];
     let floorsChanged = false;
+    let placesChanged = false;
     let typesChanged = false;
 
     importedRooms.forEach((room) => {
       const rf = getRoomFloor(room);
-      if (rf && !nextFloors.some((f) => matchesFloorName(f, rf))) {
-        nextFloors.push(rf);
-        floorsChanged = true;
-      }
-      if (room.type && !nextRoomTypes.some((t) => matchesRoomType(t, room.type))) {
-        nextRoomTypes.push(room.type);
-        typesChanged = true;
+      if (isShopUnit(room, nextPlaces)) {
+        if (rf && !nextPlaces.some((p) => matchesFloorName(p, rf))) {
+          nextPlaces.push(rf);
+          placesChanged = true;
+        }
+      } else {
+        if (rf && !nextFloors.some((f) => matchesFloorName(f, rf))) {
+          nextFloors.push(rf);
+          floorsChanged = true;
+        }
+        if (room.type && !nextRoomTypes.some((t) => matchesRoomType(t, room.type))) {
+          nextRoomTypes.push(room.type);
+          typesChanged = true;
+        }
       }
     });
 
-    if (floorsChanged || typesChanged) {
+    if (floorsChanged || placesChanged || typesChanged) {
       void updateSettings({
         ...(floorsChanged ? { floors: nextFloors } : {}),
+        ...(placesChanged ? { places: nextPlaces } : {}),
         ...(typesChanged ? { roomTypes: nextRoomTypes } : {}),
       });
     }
 
     setIsCsvModalVisible(false);
     setSelectedFloor(null);
+    setSelectedGroupIsPlace(false);
     setSelectedRoomType(null);
     setExpandedRoomId(null);
 
@@ -771,18 +930,24 @@ export default function RoomsView({
     setStatusNotice(`CSV imported: ${parts.join(' and ')}.`);
   };
 
-  const renderMemberBookingCard = () => {
+  const renderMemberBookingCard = (isShop = false) => {
     return (
       <View style={styles.memberFormCard}>
         <View style={styles.memberFormHeader}>
-          <Text style={styles.memberFormBadgeText}>RESIDENT DETAILS</Text>
-          <Text style={styles.memberFormTitle}>Primary Resident</Text>
+          <Text style={styles.memberFormBadgeText}>
+            {isShop ? 'TENANT DETAILS' : 'RESIDENT DETAILS'}
+          </Text>
+          <Text style={styles.memberFormTitle}>
+            {isShop ? 'Tenant' : 'Primary Resident'}
+          </Text>
         </View>
 
-        <Text style={styles.inputLabel}>Name *</Text>
+        <Text style={styles.inputLabel}>
+          {isShop ? 'Name *' : 'Name *'}
+        </Text>
         <TextInput
           style={styles.inputField}
-          placeholder="Enter resident name"
+          placeholder={isShop ? 'Enter Tenant name' : 'Enter resident name'}
           placeholderTextColor={Palette.textMuted}
           value={bookingMember.name}
           onChangeText={(text) => updateMemberDraft({ name: text })}
@@ -798,7 +963,51 @@ export default function RoomsView({
           onChangeText={(text) => updateMemberDraft({ phone: text })}
         />
 
-        <Text style={styles.inputLabel}>Document Upload *</Text>
+        <View style={styles.financialEditRow}>
+          <View style={styles.financialEditCol}>
+            <Text style={styles.inputLabel}>Monthly Rent</Text>
+            <TextInput
+              style={styles.inputField}
+              placeholder="e.g. 9000"
+              placeholderTextColor={Palette.textMuted}
+              keyboardType="numeric"
+              value={bookingRentInput}
+              onChangeText={(text) => {
+                setBookingRentInput(text);
+                if (bookingError) setBookingError(null);
+              }}
+            />
+          </View>
+          <View style={styles.financialEditCol}>
+            <Text style={styles.inputLabel}>Security Deposit</Text>
+            <TextInput
+              style={styles.inputField}
+              placeholder="e.g. 18000"
+              placeholderTextColor={Palette.textMuted}
+              keyboardType="numeric"
+              value={bookingDepositInput}
+              onChangeText={(text) => {
+                setBookingDepositInput(text);
+                if (bookingError) setBookingError(null);
+              }}
+            />
+          </View>
+        </View>
+
+        <Text style={styles.inputLabel}>Pending Balance</Text>
+        <TextInput
+          style={styles.inputField}
+          placeholder="0"
+          placeholderTextColor={Palette.textMuted}
+          keyboardType="numeric"
+          value={bookingPendingBalanceInput}
+          onChangeText={(text) => {
+            setBookingPendingBalanceInput(text);
+            if (bookingError) setBookingError(null);
+          }}
+        />
+
+        <Text style={styles.inputLabel}>Document Upload </Text>
         {bookingMember.documentName ? (
           <View style={styles.uploadedDocContainer}>
             <View style={styles.docIconBox}>
@@ -855,9 +1064,10 @@ export default function RoomsView({
       >
         <View style={styles.contentWrapper}>
           {effectiveScreen === 'details' && activeRoom ? (
-            /* --- SEPARATE PAGE: FULL ROOM DETAILS --- */
+            /* --- SEPARATE PAGE: FULL UNIT DETAILS --- */
             (() => {
               const specs = getRoomSpecs(activeRoom);
+              const isShop = isShopUnit(activeRoom, displayPlaces);
               const isOccupied = activeRoom.status === 'Occupied';
               const isRentDue = activeRoom.status === 'Rent due';
               const isVacant = activeRoom.status === 'Vacant';
@@ -881,7 +1091,7 @@ export default function RoomsView({
                       <View>
                         <Text style={styles.headerTitle}>{activeRoom.roomNumber} - Details</Text>
                         <Text style={styles.headerSubtitle}>
-                          {activeRoom.wing} · {activeRoom.type}
+                          {isShop ? activeRoom.wing : `${activeRoom.wing} · ${activeRoom.type}`}
                         </Text>
                       </View>
                     </View>
@@ -902,7 +1112,7 @@ export default function RoomsView({
                       <View style={{ flex: 1 }}>
                         <Text style={styles.roomNumberText}>{activeRoom.roomNumber}</Text>
                         <Text style={styles.detailsBannerSub}>
-                          {activeRoom.wing} · {activeRoom.type}
+                          {isShop ? activeRoom.wing : `${activeRoom.wing} · ${activeRoom.type}`}
                         </Text>
                       </View>
                       <Text
@@ -931,7 +1141,7 @@ export default function RoomsView({
 
                         <View style={styles.financialEditRow}>
                           <View style={styles.financialEditCol}>
-                            <Text style={styles.finInputLabel}>Monthly Rent (₹)</Text>
+                            <Text style={styles.finInputLabel}>Monthly Rent</Text>
                             <TextInput
                               style={styles.financialInput}
                               value={editRent}
@@ -953,6 +1163,18 @@ export default function RoomsView({
                               placeholderTextColor={Palette.textMuted}
                             />
                           </View>
+                        </View>
+
+                        <View style={{ marginTop: 10 }}>
+                          <Text style={styles.finInputLabel}>Pending Balance</Text>
+                          <TextInput
+                            style={styles.financialInput}
+                            value={editPendingBalance}
+                            onChangeText={setEditPendingBalance}
+                            keyboardType="numeric"
+                            placeholder="0"
+                            placeholderTextColor={Palette.textMuted}
+                          />
                         </View>
 
                         <View style={styles.financialEditActions}>
@@ -991,122 +1213,159 @@ export default function RoomsView({
                           <Text style={styles.finLabel}>Deposit</Text>
                           <Text style={styles.finValue}>{activeRoom.depositAmount}</Text>
                         </TouchableOpacity>
+
+                        {(parseInt((activeRoom.pendingBalance || '').replace(/[^0-9]/g, ''), 10) || 0) > 0 ? (
+                          <TouchableOpacity
+                            style={styles.financialBox}
+                            activeOpacity={0.7}
+                            onPress={handleStartEditFinancials}
+                          >
+                            <Text style={styles.finLabel}>Old Balance</Text>
+                            <Text style={[styles.finValue, { color: Palette.status.due.text }]}>
+                              {activeRoom.pendingBalance}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
                     )}
 
-                    {/* Room Configuration Breakdown */}
-                    <View style={styles.specGrid}>
-                      <View style={styles.specTile}>
-                        <View style={styles.specTileTop}>
-                          <RoomsBedIcon size={17} color={Palette.accentText} />
-                          <Text style={styles.specTileLabel}>Rooms</Text>
+                    {/* Unit Configuration Breakdown (Floors / Room Types only) */}
+                    {!isShop ? (
+                      <>
+                        <View style={styles.specGrid}>
+                          <View style={styles.specTile}>
+                            <View style={styles.specTileTop}>
+                              <RoomsBedIcon size={17} color={Palette.accentText} />
+                              <Text style={styles.specTileLabel}>Rooms</Text>
+                            </View>
+                            <Text style={styles.specTileValue} numberOfLines={1}>
+                              {`${specs.roomsCount} ${specs.roomsCount === 1 ? 'Room' : 'Rooms'}`}
+                            </Text>
+                          </View>
+
+                          <View style={styles.specTile}>
+                            <View style={styles.specTileTop}>
+                              <Feather name="droplet" size={Typography.iconSize.sm} color={Palette.accentText} />
+                              <Text style={styles.specTileLabel}>Bathrooms</Text>
+                            </View>
+                            <Text style={styles.specTileValue}>
+                              {specs.bathrooms} {specs.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}
+                            </Text>
+                          </View>
+
+                          <View style={styles.specTile}>
+                            <View style={styles.specTileTop}>
+                              <Feather name="sun" size={Typography.iconSize.sm} color={Palette.accentText} />
+                              <Text style={styles.specTileLabel}>Balconies</Text>
+                            </View>
+                            <Text style={styles.specTileValue}>
+                              {`${specs.balconies} ${specs.balconies === 1 ? 'Balcony' : 'Balconies'}`}
+                            </Text>
+                          </View>
+
+                          <View style={styles.specTile}>
+                            <View style={styles.specTileTop}>
+                              <Feather name="maximize-2" size={Typography.iconSize.sm} color={Palette.accentText} />
+                              <Text style={styles.specTileLabel}>Area</Text>
+                            </View>
+                            <Text style={styles.specTileValue}>{specs.areaSqFt}</Text>
+                          </View>
                         </View>
-                        <Text style={styles.specTileValue}>
-                          {specs.roomsCount} {specs.roomsCount === 1 ? 'Room' : 'Rooms'}
-                        </Text>
-                      </View>
 
-                      <View style={styles.specTile}>
-                        <View style={styles.specTileTop}>
-                          <Feather name="droplet" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          <Text style={styles.specTileLabel}>Bathrooms</Text>
+                        <View style={styles.detailMetaList}>
+                          <View style={styles.detailMetaRow}>
+                            <View style={styles.detailMetaLeft}>
+                              <Feather name="package" size={Typography.iconSize.sm} color={Palette.primary} />
+                              <Text style={styles.detailMetaLabel}>Furnishing Status</Text>
+                            </View>
+                            <Text style={styles.detailMetaValue}>{specs.furnished}</Text>
+                          </View>
+
+                          <View style={styles.divider} />
+
+                          <View style={styles.detailMetaRow}>
+                            <View style={styles.detailMetaLeft}>
+                              <Feather name="users" size={Typography.iconSize.sm} color={Palette.primary} />
+                              <Text style={styles.detailMetaLabel}>Booking Type</Text>
+                            </View>
+                            <Text style={styles.detailMetaValue}>
+                              {activeRoom.bookingType || (isVacant ? 'Available' : 'Resident')}
+                            </Text>
+                          </View>
+
+                          <View style={styles.divider} />
+
+                          <View style={styles.detailMetaRow}>
+                            <View style={styles.detailMetaLeft}>
+                              <Feather name="calendar" size={Typography.iconSize.sm} color={Palette.primary} />
+                              <Text style={styles.detailMetaLabel}>Room Joined</Text>
+                            </View>
+                            <Text style={styles.detailMetaValue}>
+                              {activeRoom.joinedDate || 'Not occupied yet'}
+                            </Text>
+                          </View>
                         </View>
-                        <Text style={styles.specTileValue}>
-                          {specs.bathrooms} {specs.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}
-                        </Text>
-                      </View>
-
-                      <View style={styles.specTile}>
-                        <View style={styles.specTileTop}>
-                          <Feather name="sun" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          <Text style={styles.specTileLabel}>Balconies</Text>
+                      </>
+                    ) : activeRoom.joinedDate ? (
+                      <View style={styles.detailMetaList}>
+                        <View style={styles.detailMetaRow}>
+                          <View style={styles.detailMetaLeft}>
+                            <Feather name="calendar" size={Typography.iconSize.sm} color={Palette.primary} />
+                            <Text style={styles.detailMetaLabel}>Joined Date</Text>
+                          </View>
+                          <Text style={styles.detailMetaValue}>{activeRoom.joinedDate}</Text>
                         </View>
-                        <Text style={styles.specTileValue}>
-                          {specs.balconies} {specs.balconies === 1 ? 'Balcony' : 'Balconies'}
-                        </Text>
                       </View>
-
-                      <View style={styles.specTile}>
-                        <View style={styles.specTileTop}>
-                          <Feather name="maximize-2" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          <Text style={styles.specTileLabel}>Area</Text>
-                        </View>
-                        <Text style={styles.specTileValue}>{specs.areaSqFt}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.detailMetaList}>
-                      <View style={styles.detailMetaRow}>
-                        <View style={styles.detailMetaLeft}>
-                          <Feather name="package" size={Typography.iconSize.sm} color={Palette.primary} />
-                          <Text style={styles.detailMetaLabel}>Furnishing Status</Text>
-                        </View>
-                        <Text style={styles.detailMetaValue}>{specs.furnished}</Text>
-                      </View>
-
-                      <View style={styles.divider} />
-
-                      <View style={styles.detailMetaRow}>
-                        <View style={styles.detailMetaLeft}>
-                          <Feather name="users" size={Typography.iconSize.sm} color={Palette.primary} />
-                          <Text style={styles.detailMetaLabel}>Booking Type</Text>
-                        </View>
-                        <Text style={styles.detailMetaValue}>
-                          {activeRoom.bookingType || (isVacant ? 'Available' : 'Resident')}
-                        </Text>
-                      </View>
-
-                      <View style={styles.divider} />
-
-                      <View style={styles.detailMetaRow}>
-                        <View style={styles.detailMetaLeft}>
-                          <Feather name="calendar" size={Typography.iconSize.sm} color={Palette.primary} />
-                          <Text style={styles.detailMetaLabel}>Room Joined</Text>
-                        </View>
-                        <Text style={styles.detailMetaValue}>
-                          {activeRoom.joinedDate || 'Not occupied yet'}
-                        </Text>
-                      </View>
-                    </View>
+                    ) : null}
                   </View>
 
-                  {/* Furniture & Appliances Card */}
-                  <View style={styles.detailsCard}>
-                    <View style={styles.cardHeaderRow}>
-                      <Text style={styles.cardHeaderTitle}>FURNITURE & FIXTURES</Text>
-                      <Text style={styles.cardHeaderCount}>{specs.furnishings.length} Items</Text>
+                  {/* Features & Fixtures Card (Floors only) */}
+                  {!isShop ? (
+                    <View style={styles.detailsCard}>
+                      <View style={styles.cardHeaderRow}>
+                        <Text style={styles.cardHeaderTitle}>FURNITURE & FIXTURES</Text>
+                        <Text style={styles.cardHeaderCount}>{specs.furnishings.length} Items</Text>
+                      </View>
+                      <View style={styles.furnitureGrid}>
+                        {specs.furnishings.map((item) => (
+                          <View key={item} style={styles.furnitureChip}>
+                            <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
+                            <Text style={styles.furnitureChipText}>{item}</Text>
+                          </View>
+                        ))}
+                      </View>
                     </View>
-                    <View style={styles.furnitureGrid}>
-                      {specs.furnishings.map((item) => (
-                        <View key={item} style={styles.furnitureChip}>
-                          <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          <Text style={styles.furnitureChipText}>{item}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
+                  ) : null}
 
-                  {/* Room Members Card */}
+                  {/* Unit Members / Tenants Card */}
                   <View style={styles.detailsCard}>
                     <View style={styles.cardHeaderRow}>
                       <Text style={styles.cardHeaderTitle}>
-                        ROOM MEMBERS ({activeRoom.members.length})
+                        {isShop
+                          ? `SHOP TENANTS (${activeRoom.members.length})`
+                          : `ROOM MEMBERS (${activeRoom.members.length})`}
                       </Text>
                     </View>
 
                     {activeRoom.members.length === 0 ? (
                       <View style={styles.emptyMembersCard}>
                         <Feather name="users" size={Typography.iconSize.lg} color={Palette.primary} />
-                        <Text style={styles.emptyMembersTitle}>No Residents Assigned</Text>
+                        <Text style={styles.emptyMembersTitle}>
+                          {isShop ? 'No Shopkeeper Assigned' : 'No Residents Assigned'}
+                        </Text>
                         <Text style={styles.emptyMembersSub}>
-                          This room is vacant and ready to be booked for Family or Bachelor stay.
+                          {isShop
+                            ? 'This shop is vacant and ready to be rented to a business or individual.'
+                            : 'This room is vacant and ready to be booked for Family or Bachelor stay.'}
                         </Text>
                         <TouchableOpacity
                           style={styles.assignResidentBtn}
                           activeOpacity={0.85}
                           onPress={() => handleOpenBook(activeRoom, 'details')}
                         >
-                          <Text style={styles.assignResidentBtnText}>Book Room</Text>
+                          <Text style={styles.assignResidentBtnText}>
+                            {isShop ? 'Rent Shop' : 'Book Room'}
+                          </Text>
                         </TouchableOpacity>
                       </View>
                     ) : (
@@ -1164,7 +1423,9 @@ export default function RoomsView({
                       onPress={() => handleRequestDeleteRoom(activeRoom)}
                       activeOpacity={0.75}
                     >
-                      <Text style={styles.deleteRoomButtonText}>Delete Room</Text>
+                      <Text style={styles.deleteRoomButtonText}>
+                        {isShop ? 'Delete Shop' : 'Delete Room'}
+                      </Text>
                     </TouchableOpacity>
 
                     {isVacant ? (
@@ -1173,7 +1434,9 @@ export default function RoomsView({
                         onPress={() => handleOpenBook(activeRoom, 'details')}
                         activeOpacity={0.85}
                       >
-                        <Text style={styles.primaryFooterBtnText}>Book Room</Text>
+                        <Text style={styles.primaryFooterBtnText}>
+                          {isShop ? 'Rent Shop' : 'Book Room'}
+                        </Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -1181,9 +1444,10 @@ export default function RoomsView({
               );
             })()
           ) : effectiveScreen === 'book' && activeRoom ? (
-            /* --- SEPARATE PAGE: BOOK ROOM (FAMILY / BACHELOR) --- */
+            /* --- SEPARATE PAGE: BOOK ROOM / RENT SHOP --- */
             (() => {
               const specs = getRoomSpecs(activeRoom);
+              const isShop = isShopUnit(activeRoom, displayPlaces);
 
               return (
                 <>
@@ -1201,93 +1465,113 @@ export default function RoomsView({
                         <Feather name="chevron-left" size={Typography.iconSize.header} color={Palette.primary} />
                       </TouchableOpacity>
                       <View>
-                        <Text style={styles.headerTitle}>Book {activeRoom.roomNumber}</Text>
+                        <Text style={styles.headerTitle}>
+                          {`Book ${activeRoom.roomNumber}`}
+                        </Text>
                         <Text style={styles.headerSubtitle}>
-                          {activeRoom.wing} · {activeRoom.type}
+                          {isShop ? activeRoom.wing : `${activeRoom.wing} · ${activeRoom.type}`}
                         </Text>
                       </View>
                     </View>
                   </View>
 
-                  {/* Room Summary Banner */}
+                  {/* Unit Summary Banner */}
                   <View style={styles.bookRoomBanner}>
                     <Text style={styles.bookRoomBannerTitle}>
-                      {activeRoom.roomNumber} · {activeRoom.type}
+                      {isShop
+                        ? activeRoom.roomNumber
+                        : `${activeRoom.roomNumber} · ${activeRoom.type}`}
                     </Text>
                     <Text style={styles.bookRoomBannerSub}>
-                      {specs.roomsCount} Rooms · {specs.bathrooms} Bath · {specs.balconies} Balcony · {specs.furnished}
+                      {isShop
+                        ? activeRoom.wing
+                        : `${specs.roomsCount} Rooms · ${specs.bathrooms} Bath · ${specs.balconies} Balcony · ${specs.furnished}`}
                     </Text>
                     <View style={styles.bookRoomPriceRow}>
                       <Text style={styles.bookRoomPriceText}>
-                        Rent: {activeRoom.monthlyRent}/mo · Deposit: {activeRoom.depositAmount}
+                        Rent:{' '}
+                        {bookingRentInput.replace(/[^0-9]/g, '')
+                          ? `₹${Number(bookingRentInput.replace(/[^0-9]/g, '')).toLocaleString('en-IN')}`
+                          : activeRoom.monthlyRent}
+                        /mo · Deposit:{' '}
+                        {bookingDepositInput.replace(/[^0-9]/g, '')
+                          ? `₹${Number(bookingDepositInput.replace(/[^0-9]/g, '')).toLocaleString('en-IN')}`
+                          : activeRoom.depositAmount}
+                        {(parseInt(bookingPendingBalanceInput.replace(/[^0-9]/g, ''), 10) || 0) > 0
+                          ? ` · Old Bal: ₹${(parseInt(bookingPendingBalanceInput.replace(/[^0-9]/g, ''), 10) || 0).toLocaleString('en-IN')}`
+                          : ''}
                       </Text>
                     </View>
                   </View>
 
-                  {/* Booking Type Selector: Family vs Bachelor */}
-                  <Text style={styles.inputLabel}>Booking Type *</Text>
-                  <View style={styles.bookingTypeRow}>
-                    <TouchableOpacity
-                      style={[
-                        styles.bookingTypeCard,
-                        bookingType === 'Family' && styles.bookingTypeCardActive,
-                      ]}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        setBookingType('Family');
-                        setBookingError(null);
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.bookingTypeTitle,
-                          bookingType === 'Family' && styles.bookingTypeTitleActive,
-                        ]}
-                      >
-                        Family
-                      </Text>
-                      <Text
-                        style={[
-                          styles.bookingTypeSub,
-                          bookingType === 'Family' && styles.bookingTypeSubActive,
-                        ]}
-                      >
-                        Family stay · Doc required
-                      </Text>
-                    </TouchableOpacity>
+                  {/* Booking Type Selector (Floors / Room Types only) */}
+                  {!isShop ? (
+                    <>
+                      <Text style={styles.inputLabel}>Booking Type *</Text>
+                      <View style={styles.bookingTypeRow}>
+                        <TouchableOpacity
+                          style={[
+                            styles.bookingTypeCard,
+                            bookingType === 'Family' && styles.bookingTypeCardActive,
+                          ]}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            setBookingType('Family');
+                            setBookingError(null);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.bookingTypeTitle,
+                              bookingType === 'Family' && styles.bookingTypeTitleActive,
+                            ]}
+                          >
+                            Family
+                          </Text>
+                          <Text
+                            style={[
+                              styles.bookingTypeSub,
+                              bookingType === 'Family' && styles.bookingTypeSubActive,
+                            ]}
+                          >
+                            Family stay · Doc required
+                          </Text>
+                        </TouchableOpacity>
 
-                    <TouchableOpacity
-                      style={[
-                        styles.bookingTypeCard,
-                        bookingType === 'Bachelor' && styles.bookingTypeCardActive,
-                      ]}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        setBookingType('Bachelor');
-                        setBookingError(null);
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.bookingTypeTitle,
-                          bookingType === 'Bachelor' && styles.bookingTypeTitleActive,
-                        ]}
-                      >
-                        Bachelor
-                      </Text>
-                      <Text
-                        style={[
-                          styles.bookingTypeSub,
-                          bookingType === 'Bachelor' && styles.bookingTypeSubActive,
-                        ]}
-                      >
-                        Single resident · Doc required
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
+                        <TouchableOpacity
+                          style={[
+                            styles.bookingTypeCard,
+                            bookingType === 'Bachelor' && styles.bookingTypeCardActive,
+                          ]}
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            setBookingType('Bachelor');
+                            setBookingError(null);
+                          }}
+                        >
+                          <Text
+                            style={[
+                              styles.bookingTypeTitle,
+                              bookingType === 'Bachelor' && styles.bookingTypeTitleActive,
+                            ]}
+                          >
+                            Bachelor
+                          </Text>
+                          <Text
+                            style={[
+                              styles.bookingTypeSub,
+                              bookingType === 'Bachelor' && styles.bookingTypeSubActive,
+                            ]}
+                          >
+                            Single resident · Doc required
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </>
+                  ) : null}
 
-                  {/* Resident Form */}
-                  {renderMemberBookingCard()}
+                  {/* Resident / Tenant Form */}
+                  {renderMemberBookingCard(isShop)}
 
                   {bookingError ? (
                     <View style={styles.errorBanner}>
@@ -1323,6 +1607,7 @@ export default function RoomsView({
                         : selectedFloor
                           ? () => {
                               setSelectedFloor(null);
+                              setSelectedGroupIsPlace(false);
                               setExpandedRoomId(null);
                               setStatusNotice(null);
                             }
@@ -1335,7 +1620,9 @@ export default function RoomsView({
                   </TouchableOpacity>
                   <View>
                     <Text style={styles.headerTitle}>
-                      {selectedRoomType || selectedFloor || 'Rooms'}
+                      {selectedRoomType ||
+                        selectedFloor ||
+                        (displayPlaces.length > 0 && roomUnits.length === 0 ? 'Places & Shops' : 'Rooms')}
                     </Text>
                   </View>
                 </View>
@@ -1355,7 +1642,7 @@ export default function RoomsView({
               ) : selectedFloor === null ? (
                 /* --- VIEW 1: FLOORS LIST --- */
                 (() => {
-                  const totalUnits = rooms.length;
+                  const totalUnits = visibleRooms.length;
                   const totalOccupied = totalOccupiedCount;
                   const totalVacant = totalVacantCount;
                   const occupancyPercent =
@@ -1448,11 +1735,75 @@ export default function RoomsView({
                         <Text style={styles.csvHeroActionBtnText}>Upload CSV</Text>
                       </TouchableOpacity>
 
+                      {displayPlaces.length > 0 ? (
+                        <>
+                          {/* Place list section (1st on Rooms page) */}
+                          <View style={styles.typesSectionHeaderRow}>
+                            <Text style={styles.sectionTitle}>Select Place</Text>
+                            <Text style={styles.sectionCountText}>
+                              {shopUnits.filter((r) => r.status === 'Occupied' || r.status === 'Rent due').length} Occupied ·{' '}
+                              {shopUnits.filter((r) => r.status === 'Vacant').length} Vacant
+                            </Text>
+                          </View>
+
+                          {displayPlaces.map((placeName) => {
+                            const matching = shopUnits.filter((r) =>
+                              matchesFloorName(getRoomFloor(r), placeName)
+                            );
+                            const occupied = matching.filter(
+                              (r) => r.status === 'Occupied' || r.status === 'Rent due'
+                            ).length;
+                            const vacant = matching.filter((r) => r.status === 'Vacant').length;
+
+                            return (
+                              <TouchableOpacity
+                                key={`place-${placeName}`}
+                                style={styles.floorCard}
+                                activeOpacity={0.75}
+                                onPress={() => {
+                                  setSelectedFloor(placeName);
+                                  setSelectedGroupIsPlace(true);
+                                  setSelectedRoomType(null);
+                                  setFilter('All');
+                                  setExpandedRoomId(null);
+                                }}
+                              >
+                                <View style={styles.floorCardRow}>
+                                  <View style={styles.floorCardLeft}>
+                                    <Text style={styles.floorCardTitle}>{placeName}</Text>
+                                    <Text style={styles.floorCardSubtitle}>
+                                      {matching.length} {matching.length === 1 ? 'Room' : 'Rooms'}
+                                    </Text>
+
+                                    <View style={styles.floorCardStatsRow}>
+                                      <Text style={styles.floorOccupiedText}>
+                                        {occupied} Occupied
+                                      </Text>
+                                      <View style={styles.floorStatDivider} />
+                                      <Text style={styles.floorVacantText}>
+                                        {vacant} Vacant
+                                      </Text>
+                                    </View>
+                                  </View>
+
+                                  <Feather name="chevron-right" size={Typography.iconSize.sm} color={Palette.primary} />
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </>
+                      ) : null}
+
                       {/* Floor section heading */}
+                      {(displayPlaces.length === 0 || roomUnits.length > 0 || displayFloors.length > 0) ? (
+                        <>
                       <View style={styles.typesSectionHeaderRow}>
-                        <Text style={styles.sectionTitle}>Select Floor</Text>
+                        <Text style={styles.sectionTitle}>
+                          {displayPlaces.length > 0 ? 'Select Floor' : 'Select Floor'}
+                        </Text>
                         <Text style={styles.sectionCountText}>
-                          {totalOccupiedCount} Occupied · {totalVacantCount} Vacant
+                          {roomUnits.filter((r) => r.status === 'Occupied' || r.status === 'Rent due').length} Occupied ·{' '}
+                          {roomUnits.filter((r) => r.status === 'Vacant').length} Vacant
                         </Text>
                       </View>
 
@@ -1470,7 +1821,7 @@ export default function RoomsView({
                         </View>
                       ) : (
                         displayFloors.map((floorName) => {
-                          const matching = rooms.filter((r) =>
+                          const matching = roomUnits.filter((r) =>
                             matchesFloorName(getRoomFloor(r), floorName)
                           );
                           const occupied = matching.filter(
@@ -1485,6 +1836,7 @@ export default function RoomsView({
                               activeOpacity={0.75}
                               onPress={() => {
                                 setSelectedFloor(floorName);
+                                setSelectedGroupIsPlace(false);
                                 setSelectedRoomType(null);
                                 setFilter('All');
                                 setExpandedRoomId(null);
@@ -1514,10 +1866,12 @@ export default function RoomsView({
                           );
                         })
                       )}
+                        </>
+                      ) : null}
                     </>
                   );
                 })()
-              ) : selectedRoomType === null ? (
+              ) : !selectedGroupIsPlace && selectedRoomType === null ? (
                 /* --- VIEW 2: ROOM TYPES ON SELECTED FLOOR --- */
                 <>
                   <View style={styles.typesSectionHeaderRow}>
@@ -1635,7 +1989,9 @@ export default function RoomsView({
                       <Feather name="home" size={Typography.iconSize.lg} color={Palette.primary} />
                       <Text style={styles.emptyCardTitle}>No {filter === 'All' ? '' : filter} Rooms</Text>
                       <Text style={styles.emptyCardSub}>
-                        No {filter.toLowerCase()} {selectedRoomType} rooms found on {selectedFloor}.
+                        {selectedGroupIsPlace
+                          ? `No ${filter === 'All' ? '' : `${filter.toLowerCase()} `}rooms found at ${selectedFloor}.`
+                          : `No ${filter.toLowerCase()} ${selectedRoomType} rooms found on ${selectedFloor}.`}
                       </Text>
                     </View>
                   ) : (
@@ -1648,9 +2004,10 @@ export default function RoomsView({
                         const isVacant = room.status === 'Vacant';
                         const primaryMember = room.members[0];
                         const specs = getRoomSpecs(room);
+                        const isShop = isShopUnit(room, displayPlaces);
                         const tenantSummary = isVacant
                           ? `Vacant · ${room.monthlyRent}`
-                          : `${primaryMember ? primaryMember.name : 'Resident'} · ${room.monthlyRent}`;
+                          : `${primaryMember ? primaryMember.name : isShop ? 'Tenant' : 'Resident'} · ${room.monthlyRent}`;
 
                         return (
                           <View key={room.id}>
@@ -1664,7 +2021,7 @@ export default function RoomsView({
                                   <View style={styles.roomInfo}>
                                     <Text style={styles.roomNumberText}>{room.roomNumber}</Text>
                                     <Text style={styles.tenantInfoText}>
-                                      {room.wing} · {room.type}
+                                      {isShop ? room.wing : `${room.wing} · ${room.type}`}
                                     </Text>
                                   </View>
 
@@ -1685,23 +2042,39 @@ export default function RoomsView({
                                 </TouchableOpacity>
 
                                 <View style={styles.expandedSpecsBlock}>
-                                  <View style={styles.expandedSpecRow}>
-                                    <View style={styles.expandedSpecLeft}>
-                                      <RoomsBedIcon size={17} color={Palette.primary} />
-                                      <Text style={styles.expandedSpecLabel}>Configuration</Text>
-                                    </View>
-                                    <Text style={styles.expandedSpecValue}>
-                                      {specs.roomsCount} Rooms · {specs.bathrooms} Bath · {specs.balconies} Balcony
-                                    </Text>
-                                  </View>
+                                  {!isShop ? (
+                                    <>
+                                      <View style={styles.expandedSpecRow}>
+                                        <View style={styles.expandedSpecLeft}>
+                                          <RoomsBedIcon size={17} color={Palette.primary} />
+                                          <Text style={styles.expandedSpecLabel}>Configuration</Text>
+                                        </View>
+                                        <Text style={styles.expandedSpecValue}>
+                                          {specs.roomsCount} Rooms · {specs.bathrooms} Bath · {specs.balconies} Balcony
+                                        </Text>
+                                      </View>
 
-                                  <View style={styles.expandedSpecRow}>
-                                    <View style={styles.expandedSpecLeft}>
-                                      <Feather name="package" size={Typography.iconSize.sm} color={Palette.primary} />
-                                      <Text style={styles.expandedSpecLabel}>Furnishing</Text>
+                                      <View style={styles.expandedSpecRow}>
+                                        <View style={styles.expandedSpecLeft}>
+                                          <Feather name="package" size={Typography.iconSize.sm} color={Palette.primary} />
+                                          <Text style={styles.expandedSpecLabel}>Furnishing</Text>
+                                        </View>
+                                        <Text style={styles.expandedSpecValue}>{specs.furnished}</Text>
+                                      </View>
+                                    </>
+                                  ) : !isVacant && primaryMember ? (
+                                    <View style={styles.expandedSpecRow}>
+                                      <View style={styles.expandedSpecLeft}>
+                                        <Feather name="user" size={Typography.iconSize.sm} color={Palette.primary} />
+                                        <Text style={styles.expandedSpecLabel}>Tenant</Text>
+                                      </View>
+                                      <Text style={styles.expandedSpecValue}>
+                                        {primaryMember.phone
+                                          ? `${primaryMember.name} · ${primaryMember.phone}`
+                                          : primaryMember.name}
+                                      </Text>
                                     </View>
-                                    <Text style={styles.expandedSpecValue}>{specs.furnished}</Text>
-                                  </View>
+                                  ) : null}
 
                                   <View style={styles.expandedSpecRow}>
                                     <View style={styles.expandedSpecLeft}>
@@ -1712,27 +2085,40 @@ export default function RoomsView({
                                       {room.monthlyRent} · {room.depositAmount}
                                     </Text>
                                   </View>
+                                  {(parseInt((room.pendingBalance || '').replace(/[^0-9]/g, ''), 10) || 0) > 0 ? (
+                                    <View style={styles.expandedSpecRow}>
+                                      <View style={styles.expandedSpecLeft}>
+                                        <Feather name="clock" size={Typography.iconSize.sm} color={Palette.status.due.text} />
+                                        <Text style={styles.expandedSpecLabel}>Pending Balance</Text>
+                                      </View>
+                                      <Text style={[styles.expandedSpecValue, { color: Palette.status.due.text }]}>
+                                        {room.pendingBalance}
+                                      </Text>
+                                    </View>
+                                  ) : null}
                                 </View>
 
-                                {/* Actions Inside Same Container: 1st View Details, 2nd Book (if Vacant) */}
+                                {/* Actions Inside Same Container */}
                                 <View style={styles.expandedActionsRow}>
-                                  <TouchableOpacity
-                                    style={
-                                      isVacant ? styles.expandedSecondaryBtn : styles.expandedPrimaryBtn
-                                    }
-                                    activeOpacity={0.75}
-                                    onPress={() => handleOpenDetails(room)}
-                                  >
-                                    <Text
+                                  {!isShop || !isVacant ? (
+                                    <TouchableOpacity
                                       style={
-                                        isVacant
-                                          ? styles.expandedSecondaryBtnText
-                                          : styles.expandedPrimaryBtnText
+                                        isVacant ? styles.expandedSecondaryBtn : styles.expandedPrimaryBtn
                                       }
+                                      activeOpacity={0.75}
+                                      onPress={() => handleOpenDetails(room)}
                                     >
-                                      View Details
-                                    </Text>
-                                  </TouchableOpacity>
+                                      <Text
+                                        style={
+                                          isVacant
+                                            ? styles.expandedSecondaryBtnText
+                                            : styles.expandedPrimaryBtnText
+                                        }
+                                      >
+                                        View Details
+                                      </Text>
+                                    </TouchableOpacity>
+                                  ) : null}
 
                                   {isVacant ? (
                                     <TouchableOpacity
@@ -1823,13 +2209,17 @@ export default function RoomsView({
                 <View style={styles.receiptSummaryRow}>
                   <Text style={styles.receiptSummaryLabel}>Room</Text>
                   <Text style={styles.receiptSummaryValue}>
-                    {bookingReceipt.roomNumber} ({bookingReceipt.type})
+                    {bookingReceipt.isShop
+                      ? bookingReceipt.roomNumber
+                      : `${bookingReceipt.roomNumber} (${bookingReceipt.type})`}
                   </Text>
                 </View>
-                <View style={styles.receiptSummaryRow}>
-                  <Text style={styles.receiptSummaryLabel}>Booking Type</Text>
-                  <Text style={styles.receiptSummaryValue}>{bookingReceipt.bookingType}</Text>
-                </View>
+                {!bookingReceipt.isShop ? (
+                  <View style={styles.receiptSummaryRow}>
+                    <Text style={styles.receiptSummaryLabel}>Booking Type</Text>
+                    <Text style={styles.receiptSummaryValue}>{bookingReceipt.bookingType}</Text>
+                  </View>
+                ) : null}
                 <View style={styles.receiptSummaryRow}>
                   <Text style={styles.receiptSummaryLabel}>Members</Text>
                   <Text style={styles.receiptSummaryValue}>
@@ -1840,6 +2230,12 @@ export default function RoomsView({
                   <Text style={styles.receiptSummaryLabel}>Monthly Rent</Text>
                   <Text style={styles.receiptSummaryValue}>{bookingReceipt.monthlyRent}</Text>
                 </View>
+                {bookingReceipt.pendingBalance ? (
+                  <View style={styles.receiptSummaryRow}>
+                    <Text style={styles.receiptSummaryLabel}>Pending Balance</Text>
+                    <Text style={styles.receiptSummaryValue}>{bookingReceipt.pendingBalance}</Text>
+                  </View>
+                ) : null}
                 <View style={styles.receiptSummaryRow}>
                   <Text style={styles.receiptSummaryLabel}>Move-in Date</Text>
                   <Text style={styles.receiptSummaryValue}>{bookingReceipt.joinedDate}</Text>
@@ -1850,8 +2246,9 @@ export default function RoomsView({
                 style={styles.receiptDoneBtn}
                 activeOpacity={0.85}
                 onPress={() => {
+                  const returnToMain = bookingReceipt.isShop;
                   setBookingReceipt(null);
-                  setActiveScreen('details');
+                  setActiveScreen(returnToMain ? 'main' : 'details');
                 }}
               >
                 <Text style={styles.receiptDoneBtnText}>Done</Text>

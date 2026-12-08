@@ -160,8 +160,8 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
   };
 
   const handleSaveProfile = async () => {
-    if (!draftName.trim() || !draftEmail.trim() || !draftPhone.trim()) {
-      setModalError('Name, email, and phone number are required.');
+    if (!draftName.trim() || !draftEmail.trim()) {
+      setModalError('Name and email address are required.');
       return;
     }
     const nextName = draftName.trim();
@@ -179,7 +179,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
       fullName: nextName,
       email: draftEmail.trim(),
       phone: draftPhone.trim(),
-      propertyName: draftProperty.trim() || 'Sunrise Apartments, Mangalore',
+      propertyName: draftProperty.trim(),
     });
   };
 
@@ -263,8 +263,8 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
   }[] = [
     { key: 'name', icon: 'user', label: 'Full Name', value: fullName },
     { key: 'email', icon: 'mail', label: 'Email Address', value: email },
-    { key: 'phone', icon: 'phone', label: 'Phone Number', value: phone },
-    { key: 'property', icon: 'map-pin', label: 'Property', value: propertyName },
+    { key: 'phone', icon: 'phone', label: 'Phone Number', value: phone || 'Not added' },
+    { key: 'property', icon: 'map-pin', label: 'Property', value: propertyName || 'Not set' },
   ];
 
   return (
@@ -506,7 +506,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
           autoCapitalize="none"
         />
 
-        <Text style={styles.inputLabel}>Phone Number</Text>
+        <Text style={styles.inputLabel}>Phone Number </Text>
         <TextInput
           style={styles.inputField}
           value={draftPhone}

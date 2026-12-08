@@ -15,6 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
 import { DetailCardPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
+import { isShopUnit } from '../views/RoomsView';
 
 const roomsHeroBg = require('../../../assets/rooms-hero-bg.png');
 
@@ -101,13 +102,25 @@ export default function CustomerRoomView({
     }
   };
 
-  const furnishings = room.furnishings ?? [
-    'Bed & Mattress',
-    'Wardrobe',
-    'Modular Kitchen',
-    'Geyser',
-    'Ceiling Fans',
-  ];
+  const isShop = isShopUnit(room);
+  const furnishings =
+    room.furnishings && room.furnishings.length > 0
+      ? room.furnishings
+      : isShop
+        ? [
+            'Rolling Shutter',
+            'Commercial Power Meter',
+            'Water Connection',
+            'Customer Parking',
+            'LED Lighting',
+          ]
+        : [
+            'Bed & Mattress',
+            'Wardrobe',
+            'Modular Kitchen',
+            'Geyser',
+            'Ceiling Fans',
+          ];
 
   return (
     <ScrollView
@@ -142,7 +155,7 @@ export default function CustomerRoomView({
               />
             </TouchableOpacity>
           ) : null}
-          <Text style={styles.headerTitle}>Room</Text>
+          <Text style={styles.headerTitle}>{isShop ? 'Shop' : 'Room'}</Text>
         </View>
 
         {showSkeleton ? (
@@ -199,32 +212,38 @@ export default function CustomerRoomView({
               <Text style={styles.specLabel}>Configuration</Text>
             </View>
             <View style={styles.specBox}>
-              <Text style={styles.specValue}>{room.furnished || 'Semi-Furnished'}</Text>
-              <Text style={styles.specLabel}>Furnishing</Text>
+              <Text style={styles.specValue}>{room.furnished || (isShop ? 'Unfurnished' : 'Semi-Furnished')}</Text>
+              <Text style={styles.specLabel}>{isShop ? 'Setup' : 'Furnishing'}</Text>
             </View>
             <View style={styles.specBox}>
-              <Text style={styles.specValue}>{room.bookingType || 'Family'}</Text>
-              <Text style={styles.specLabel}>Occupancy</Text>
+              <Text style={styles.specValue}>{room.bookingType || (isShop ? 'Business' : 'Family')}</Text>
+              <Text style={styles.specLabel}>{isShop ? 'Tenant Type' : 'Occupancy'}</Text>
             </View>
           </View>
 
           <View style={styles.countPillsRow}>
             <View style={styles.countPill}>
               <Text style={styles.countPillText}>
-                {room.bathrooms ?? 2} {(room.bathrooms ?? 2) === 1 ? 'Bathroom' : 'Bathrooms'}
+                {isShop
+                  ? `${room.bathrooms ?? 1} ${(room.bathrooms ?? 1) === 1 ? 'Washroom' : 'Washrooms'}`
+                  : `${room.bathrooms ?? 2} ${(room.bathrooms ?? 2) === 1 ? 'Bathroom' : 'Bathrooms'}`}
               </Text>
             </View>
             <View style={styles.countPill}>
               <Text style={styles.countPillText}>
-                {room.balconies ?? 2} {(room.balconies ?? 2) === 1 ? 'Balcony' : 'Balconies'}
+                {isShop
+                  ? 'Rolling Shutter'
+                  : `${room.balconies ?? 2} ${(room.balconies ?? 2) === 1 ? 'Balcony' : 'Balconies'}`}
               </Text>
             </View>
           </View>
         </View>
 
-        {/* Furnishings & Amenities */}
+        {/* Furnishings / Utilities */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionHeader}>INCLUDED FURNISHINGS</Text>
+          <Text style={styles.sectionHeader}>
+            {isShop ? 'FEATURES & UTILITIES' : 'INCLUDED FURNISHINGS'}
+          </Text>
           <View style={styles.chipWrap}>
             {furnishings.map((item) => (
               <View key={item} style={styles.amenityChip}>
@@ -235,10 +254,10 @@ export default function CustomerRoomView({
           </View>
         </View>
 
-        {/* Residents / Co-occupants */}
+        {/* Residents / Tenants */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionHeader}>RESIDENTS</Text>
+            <Text style={styles.sectionHeader}>{isShop ? 'TENANTS' : 'RESIDENTS'}</Text>
           </View>
 
           {room.members.map((member, idx) => {

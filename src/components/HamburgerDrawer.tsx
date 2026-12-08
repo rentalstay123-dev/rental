@@ -72,7 +72,7 @@ const PRIMARY_MENU_ITEMS: MenuItemConfig[] = [
   {
     key: 'Settings',
     label: 'Settings',
-    subtitle: 'Floors, rooms & configurations',
+    subtitle: 'Floors, places, rooms & shops',
     icon: 'settings',
   },
 ];

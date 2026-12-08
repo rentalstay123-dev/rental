@@ -98,6 +98,7 @@ export function deriveRoomRentList(
       const meta = rentMetaByRoomId[room.id];
       const primaryResident = room.members[0]?.name || (room.status === 'Vacant' ? 'Vacant' : 'Resident');
       const numericRent = parseRupeeAmount(room.monthlyRent);
+      const numericPendingBalance = parseRupeeAmount(room.pendingBalance || '0');
 
       let currentStatus: RoomRentStatus;
       let statusBadgeText: string;
@@ -119,6 +120,21 @@ export function deriveRoomRentList(
         statusBadgeText = 'Due';
       }
 
+      const isCurrentCycleDue =
+        currentStatus === 'Due' || currentStatus === 'Overdue';
+      let numericFullRent = numericRent;
+
+      if (numericPendingBalance > 0) {
+        if (isCurrentCycleDue) {
+          numericFullRent = numericRent + numericPendingBalance;
+        } else {
+          // Occupied/paid for current cycle, only previous month's pending balance is due
+          currentStatus = 'Due';
+          statusBadgeText = 'Old Bal';
+          numericFullRent = numericPendingBalance;
+        }
+      }
+
       return {
         id: room.id,
         roomNumber: room.roomNumber,
@@ -126,7 +142,9 @@ export function deriveRoomRentList(
         wing: room.wing,
         maintenanceAmount: meta?.maintenanceAmount ?? '₹2,000',
         monthlyRent: formatRupeeAmount(numericRent),
-        numericFullRent: numericRent,
+        numericFullRent,
+        pendingBalance: formatRupeeAmount(numericPendingBalance),
+        numericPendingBalance,
         advancePayment: meta?.advancePayment ?? '₹0',
         dueDate: meta?.dueDate ?? defaultDue,
         paymentCycle: meta?.paymentCycle ?? defaultCycle,

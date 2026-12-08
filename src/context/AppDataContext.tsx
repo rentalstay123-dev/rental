@@ -12,6 +12,7 @@ import {
   clearAllNotificationsInDb,
   clearWorkspaceRecords,
   deleteRoomAndRelated,
+  deleteRoomsAndRelated,
   deleteStaffMember,
   deleteTransaction,
   ensureUserWorkspaceInitialized,
@@ -53,6 +54,7 @@ import {
   formatRupeeAmount,
   formatShortDate,
   MONTHS_SHORT,
+  parseRupeeAmount,
   parseShortDateToIso,
   sortRoomsByNumber,
   toIsoDate,
@@ -63,6 +65,7 @@ export interface RecordPaymentInput {
   paidNum: number;
   rentAppliedNum: number;
   excessAdvanceNum: number;
+  remainingPendingBalanceNum?: number;
   updatedAdvanceFormatted: string;
   updatedDueDate: string;
   isThisMonthSettled: boolean;
@@ -115,6 +118,7 @@ interface AppDataContextValue {
   addRooms: (newRooms: RoomItem[]) => Promise<void>;
   setRoomsList: React.Dispatch<React.SetStateAction<RoomItem[]>>;
   removeRoom: (room: RoomItem) => Promise<void>;
+  removeRooms: (targetRooms: RoomItem[], settingsPatch?: Partial<WorkspaceSettings>) => Promise<void>;
   recordRentPayment: (input: RecordPaymentInput) => Promise<void>;
   markRoomRentDue: (roomId: string) => Promise<void>;
   saveDepositOverride: (roomNumber: string, override: RoomDepositOverride) => Promise<void>;
@@ -173,6 +177,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const roomsRef = useRef(rooms);
   const rentMetaRef = useRef(rentMetaByRoomId);
   const notificationsRef = useRef(notifications);
+  const hasReconciledOrphansRef = useRef(false);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -180,6 +185,23 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     rentMetaRef.current = rentMetaByRoomId;
     notificationsRef.current = notifications;
   }, [settings, rooms, rentMetaByRoomId, notifications]);
+
+  const persistSafe = useCallback(
+    async (action: () => Promise<void>) => {
+      if (isGlobalMaintenanceActive()) {
+        setSyncError(getGlobalMaintenanceMessage());
+        return;
+      }
+      if (uid.startsWith('local-')) return;
+      try {
+        await action();
+        setSyncError(null);
+      } catch (err) {
+        setSyncError(getFriendlySyncError(err));
+      }
+    },
+    [uid]
+  );
 
   const bootstrapAndSubscribe = useCallback(() => {
     if (uid.startsWith('local-')) {
@@ -212,12 +234,42 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         { email: userEmail, fullName: userName },
         {
           onWorkspaceDoc: (nextProfile, nextSettings) => {
+            settingsRef.current = nextSettings;
             setProfile(nextProfile);
             setSettings(nextSettings);
             setSyncError(null);
           },
           onRooms: (nextRooms) => {
-            setRooms([...nextRooms].sort(sortRoomsByNumber));
+            const sortedRooms = [...nextRooms].sort(sortRoomsByNumber);
+            if (!hasReconciledOrphansRef.current) {
+              hasReconciledOrphansRef.current = true;
+              const configuredLocations = new Set(
+                [...(settingsRef.current.floors ?? []), ...(settingsRef.current.places ?? [])]
+                  .map((loc) => loc.trim().toLowerCase())
+                  .filter(Boolean)
+              );
+              const staleVacantOrphans = sortedRooms.filter((r) => {
+                if (r.status !== 'Vacant' || r.members.length > 0) return false;
+                const rawLoc = (r.floor || r.wing.split('·')[0] || '').trim().toLowerCase();
+                if (!rawLoc) return false;
+                return !configuredLocations.has(rawLoc);
+              });
+              if (staleVacantOrphans.length > 0) {
+                const orphanIds = new Set(staleVacantOrphans.map((r) => r.id));
+                const cleanedRooms = sortedRooms.filter((r) => !orphanIds.has(r.id));
+                roomsRef.current = cleanedRooms;
+                setRooms(cleanedRooms);
+                void persistSafe(() =>
+                  deleteRoomsAndRelated(
+                    uid,
+                    staleVacantOrphans.map((r) => r.id),
+                    staleVacantOrphans.map((r) => r.roomNumber)
+                  )
+                );
+                return;
+              }
+            }
+            setRooms(sortedRooms);
           },
           onRentMeta: (nextRentMeta) => {
             setRentMetaByRoomId(nextRentMeta);
@@ -245,7 +297,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       active = false;
       unsub?.();
     };
-  }, [uid, userEmail, userName]);
+  }, [uid, userEmail, userName, persistSafe]);
 
   useEffect(() => {
     return bootstrapAndSubscribe();
@@ -270,23 +322,6 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const dismissSyncError = useCallback(() => {
     setSyncError(null);
   }, []);
-
-  const persistSafe = useCallback(
-    async (action: () => Promise<void>) => {
-      if (isGlobalMaintenanceActive()) {
-        setSyncError(getGlobalMaintenanceMessage());
-        return;
-      }
-      if (uid.startsWith('local-')) return;
-      try {
-        await action();
-        setSyncError(null);
-      } catch (err) {
-        setSyncError(getFriendlySyncError(err));
-      }
-    },
-    [uid]
-  );
 
   const updateProfile = useCallback(
     async (next: OwnerProfile) => {
@@ -414,6 +449,50 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     [uid, persistSafe]
   );
 
+  const removeRooms = useCallback(
+    async (targetRooms: RoomItem[], settingsPatch?: Partial<WorkspaceSettings>) => {
+      let nextSettings: WorkspaceSettings | undefined;
+      if (settingsPatch) {
+        nextSettings = { ...settingsRef.current, ...settingsPatch };
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+      }
+      if (targetRooms.length === 0 && !nextSettings) return;
+
+      const idSet = new Set(targetRooms.map((r) => r.id));
+      const numSet = new Set(targetRooms.map((r) => r.roomNumber));
+
+      if (targetRooms.length > 0) {
+        setRooms((prev) => {
+          const filtered = prev.filter((r) => !idSet.has(r.id));
+          roomsRef.current = filtered;
+          return filtered;
+        });
+        setRentMetaByRoomId((prev) => {
+          const next = { ...prev };
+          idSet.forEach((id) => delete next[id]);
+          return next;
+        });
+        setDepositOverrides((prev) => {
+          const next = { ...prev };
+          idSet.forEach((id) => delete next[id]);
+          numSet.forEach((num) => delete next[num]);
+          return next;
+        });
+      }
+
+      await persistSafe(() =>
+        deleteRoomsAndRelated(
+          uid,
+          targetRooms.map((r) => r.id),
+          targetRooms.map((r) => r.roomNumber),
+          nextSettings
+        )
+      );
+    },
+    [uid, persistSafe]
+  );
+
   const setRoomsList: React.Dispatch<React.SetStateAction<RoomItem[]>> = useCallback(
     (updater) => {
       const prevRooms = roomsRef.current;
@@ -432,6 +511,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       const {
         room,
         paidNum,
+        remainingPendingBalanceNum,
         updatedAdvanceFormatted,
         updatedDueDate,
         isThisMonthSettled,
@@ -455,9 +535,24 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       setRentMetaByRoomId((prev) => ({ ...prev, [room.id]: nextMeta }));
 
       const targetRoom = roomsRef.current.find((r) => r.id === room.id);
+      const oldBalNum = room.numericPendingBalance ?? 0;
+      const nextPendingBalNum =
+        remainingPendingBalanceNum !== undefined
+          ? Math.max(0, remainingPendingBalanceNum)
+          : Math.max(0, oldBalNum - Math.min(paidNum, oldBalNum));
+      const existingStoredBalNum = targetRoom ? parseRupeeAmount(targetRoom.pendingBalance || '0') : 0;
+      const shouldClearRentDue = Boolean(isThisMonthSettled && targetRoom?.status === 'Rent due');
+      const shouldUpdatePendingBal = Boolean(targetRoom && nextPendingBalNum !== existingStoredBalNum);
+
       let updatedRoom: RoomItem | null = null;
-      if (targetRoom && isThisMonthSettled && targetRoom.status === 'Rent due') {
-        updatedRoom = { ...targetRoom, status: 'Occupied' };
+      if (targetRoom && (shouldClearRentDue || shouldUpdatePendingBal)) {
+        updatedRoom = {
+          ...targetRoom,
+          ...(shouldClearRentDue ? { status: 'Occupied' as const } : {}),
+          ...(shouldUpdatePendingBal
+            ? { pendingBalance: nextPendingBalNum > 0 ? formatRupeeAmount(nextPendingBalNum) : '₹0' }
+            : {}),
+        };
         setRooms((prev) => prev.map((r) => (r.id === updatedRoom!.id ? updatedRoom! : r)));
       }
 
@@ -759,6 +854,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       addRooms,
       setRoomsList,
       removeRoom,
+      removeRooms,
       recordRentPayment,
       markRoomRentDue,
       saveDepositOverride,
@@ -799,6 +895,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       addRooms,
       setRoomsList,
       removeRoom,
+      removeRooms,
       recordRentPayment,
       markRoomRentDue,
       saveDepositOverride,

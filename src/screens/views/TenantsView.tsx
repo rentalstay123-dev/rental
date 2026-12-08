@@ -60,6 +60,7 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
   const [newName, setNewName] = useState('');
   const [newRoom, setNewRoom] = useState('');
   const [newRent, setNewRent] = useState('');
+  const [newPendingBalance, setNewPendingBalance] = useState('0');
   const [newPhone, setNewPhone] = useState('');
 
   const [refreshing, setRefreshing] = useState(false);
@@ -93,6 +94,8 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
     );
     const rentNum = parseInt(newRent.replace(/[^0-9]/g, ''), 10) || 9000;
     const formattedRent = `₹${rentNum.toLocaleString('en-IN')}`;
+    const pendingBalNum = parseInt(newPendingBalance.replace(/[^0-9]/g, ''), 10) || 0;
+    const formattedPendingBalance = `₹${pendingBalNum.toLocaleString('en-IN')}`;
     const member = {
       id: `m-${Date.now()}`,
       name: newName.trim(),
@@ -105,19 +108,27 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
         ...existingRoom,
         status: 'Occupied',
         monthlyRent: formattedRent,
+        pendingBalance:
+          existingRoom.status === 'Vacant' || pendingBalNum > 0
+            ? formattedPendingBalance
+            : existingRoom.pendingBalance,
         joinedDate: existingRoom.joinedDate || formatShortDate(),
         members: [...existingRoom.members, member],
       });
     } else {
-      const floor = settings.floors[0] || 'Floor 1';
+      const hasFloor = settings.floors.length > 0;
+      const fallbackPlace = !hasFloor ? settings.places?.[0] : undefined;
+      const floor = settings.floors[0] || fallbackPlace || 'Floor 1';
       void upsertSingleRoom({
         id: `${Date.now()}`,
         roomNumber: formattedRoom,
+        unitCategory: fallbackPlace ? 'shop' : 'room',
         floor,
         wing: floor,
-        type: settings.roomTypes[0] || '1 BHK',
+        type: fallbackPlace ? 'Shop' : settings.roomTypes[0] || '1 BHK',
         monthlyRent: formattedRent,
         depositAmount: `₹${(rentNum * 2).toLocaleString('en-IN')}`,
+        pendingBalance: formattedPendingBalance,
         status: 'Occupied',
         joinedDate: formatShortDate(),
         members: [member],
@@ -127,6 +138,7 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
     setNewName('');
     setNewRoom('');
     setNewRent('');
+    setNewPendingBalance('0');
     setNewPhone('');
     setIsAddModalOpen(false);
     Alert.alert('Resident Added', `${member.name} assigned to ${formattedRoom}.`);
@@ -337,6 +349,16 @@ export default function TenantsView({ onBack }: TenantsViewProps) {
                     keyboardType="numeric"
                     value={newRent}
                     onChangeText={setNewRent}
+                  />
+
+                  <Text style={styles.inputLabel}>Pending Balance </Text>
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="0"
+                    placeholderTextColor={Palette.textMuted}
+                    keyboardType="numeric"
+                    value={newPendingBalance}
+                    onChangeText={setNewPendingBalance}
                   />
 
                   <Text style={styles.inputLabel}>Phone Number</Text>

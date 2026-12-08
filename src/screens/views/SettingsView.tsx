@@ -32,7 +32,9 @@ import {
   extractFloorNumber,
   formatFloorLabel,
   getDefaultNextRoomNumber,
+  getDefaultNextShopNumber,
   getRoomFloor,
+  isShopUnit,
   matchesFloorName,
   sortRoomNumbers,
 } from './RoomsView';
@@ -83,9 +85,15 @@ const sortFloorsList = (list: string[]): string[] =>
     return a.localeCompare(b);
   });
 
-const normalizeRoomNumberInput = (raw: string): string => {
+const normalizeRoomNumberInput = (raw: string, isShop = false): string => {
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  if (isShop) {
+    if (/^\d+[a-zA-Z]?$/.test(trimmed)) return `Shop ${trimmed}`;
+    return /^shop\s+/i.test(trimmed)
+      ? `Shop ${trimmed.replace(/^shop\s+/i, '').trim()}`
+      : trimmed;
+  }
   return /^room\s+/i.test(trimmed)
     ? `Room ${trimmed.replace(/^room\s+/i, '').trim()}`
     : `Room ${trimmed}`;
@@ -107,6 +115,7 @@ export default function SettingsView({
     setRoomsList,
     upsertSingleRoom,
     removeRoom,
+    removeRooms,
     settings: ctxSettings,
     isInitialLoading,
     updateSettings,
@@ -122,10 +131,14 @@ export default function SettingsView({
   });
   const roomTypes = propRoomTypes ?? ctxSettings.roomTypes ?? INITIAL_ROOM_TYPES;
   const floors = propFloors ?? ctxSettings.floors ?? INITIAL_FLOORS;
+  const places = React.useMemo(() => ctxSettings.places ?? [], [ctxSettings.places]);
   const setFloors = propSetFloors ?? ((updater: React.SetStateAction<string[]>) => {
     const next = typeof updater === 'function' ? updater(floors) : updater;
     void updateSettings({ floors: next });
   });
+  const setPlaces = (nextPlaces: string[]) => {
+    void updateSettings({ places: nextPlaces });
+  };
 
   const roomTypeDefaults = ctxSettings.roomTypeDefaults ?? DEFAULT_ROOM_TYPE_FINANCIALS;
 
@@ -159,8 +172,9 @@ export default function SettingsView({
   const [modalError, setModalError] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
-  // Add / Rename Floor Modal State
+  // Add / Rename Floor or Place Modal State
   const [isFloorModalVisible, setIsFloorModalVisible] = useState(false);
+  const [floorModalCategory, setFloorModalCategory] = useState<'floor' | 'place'>('floor');
   const [editingFloorOriginal, setEditingFloorOriginal] = useState<string | null>(null);
   const [floorNameInput, setFloorNameInput] = useState('');
   const [newFloorRoomsCount, setNewFloorRoomsCount] = useState('');
@@ -168,7 +182,7 @@ export default function SettingsView({
   const [newFloorRent, setNewFloorRent] = useState('');
   const [newFloorDeposit, setNewFloorDeposit] = useState('');
 
-  // Add / Edit Unit Modal State
+  // Add / Edit Unit (Room / Place Shop) Modal State
   const [isRoomModalVisible, setIsRoomModalVisible] = useState(false);
   const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [newRoomFloor, setNewRoomFloor] = useState(floors[0] || 'Floor 1');
@@ -181,6 +195,7 @@ export default function SettingsView({
   const [newTenantPhone, setNewTenantPhone] = useState('');
   const [newRent, setNewRent] = useState('');
   const [newDeposit, setNewDeposit] = useState('');
+  const [newPendingBalance, setNewPendingBalance] = useState('0');
   const [newStatus, setNewStatus] = useState<'Occupied' | 'Rent due' | 'Vacant'>('Vacant');
 
   // Add / Edit Room Type Modal State
@@ -210,7 +225,7 @@ export default function SettingsView({
     }
   };
 
-  // --- FLOOR HANDLERS ---
+  // --- FLOOR & PLACE HANDLERS ---
   const handleOpenAddFloorModal = () => {
     const numericFloors = floors
       .map((fl) => extractFloorNumber(fl))
@@ -219,6 +234,7 @@ export default function SettingsView({
     const defaultType = roomTypes[0] || '1 BHK';
     const typeDefaults = getDefaultsForType(defaultType);
 
+    setFloorModalCategory('floor');
     setEditingFloorOriginal(null);
     setFloorNameInput(`Floor ${nextFloorNum}`);
     setNewFloorRoomsCount('');
@@ -229,7 +245,20 @@ export default function SettingsView({
     setIsFloorModalVisible(true);
   };
 
+  const handleOpenAddPlaceModal = () => {
+    setFloorModalCategory('place');
+    setEditingFloorOriginal(null);
+    setFloorNameInput('');
+    setNewFloorRoomsCount('');
+    setNewFloorDefaultType('Shop');
+    setNewFloorRent('');
+    setNewFloorDeposit('');
+    setModalError(null);
+    setIsFloorModalVisible(true);
+  };
+
   const handleOpenEditFloorModal = (floorName: string) => {
+    setFloorModalCategory('floor');
     setEditingFloorOriginal(floorName);
     setFloorNameInput(floorName);
     setNewFloorRoomsCount('');
@@ -237,30 +266,52 @@ export default function SettingsView({
     setIsFloorModalVisible(true);
   };
 
+  const handleOpenEditPlaceModal = (placeName: string) => {
+    setFloorModalCategory('place');
+    setEditingFloorOriginal(placeName);
+    setFloorNameInput(placeName);
+    setNewFloorRoomsCount('');
+    setModalError(null);
+    setIsFloorModalVisible(true);
+  };
+
   const handleSaveFloor = () => {
-    const formatted = formatFloorLabel(floorNameInput);
+    const isPlace = floorModalCategory === 'place';
+    const formatted = isPlace ? floorNameInput.trim() : formatFloorLabel(floorNameInput);
     if (!formatted) {
-      setModalError('Please enter a floor name or number (e.g. Floor 4).');
+      setModalError(
+        isPlace
+          ? 'Please enter a place name (e.g. MG Road, Market Complex).'
+          : 'Please enter a floor name or number (e.g. Floor 4).'
+      );
       return;
     }
 
     if (editingFloorOriginal) {
+      const targetList = isPlace ? places : floors;
       if (
         !matchesFloorName(editingFloorOriginal, formatted) &&
-        floors.some((fl) => matchesFloorName(fl, formatted))
+        targetList.some((fl) => matchesFloorName(fl, formatted))
       ) {
-        setModalError(`${formatted} is already in your floors list.`);
+        setModalError(`${formatted} is already in your ${isPlace ? 'places' : 'floors'} list.`);
         return;
       }
 
-      const updatedFloors = sortFloorsList(
-        floors.map((fl) => (matchesFloorName(fl, editingFloorOriginal) ? formatted : fl))
-      );
-      setFloors(updatedFloors);
+      if (isPlace) {
+        setPlaces(
+          places.map((pl) => (matchesFloorName(pl, editingFloorOriginal) ? formatted : pl))
+        );
+      } else {
+        const updatedFloors = sortFloorsList(
+          floors.map((fl) => (matchesFloorName(fl, editingFloorOriginal) ? formatted : fl))
+        );
+        setFloors(updatedFloors);
+      }
 
-      // Update floor & wing prefix on any matching rooms
+      // Update floor/place & wing prefix on matching units
       setRoomsList((prev) =>
         prev.map((rm) => {
+          if (isShopUnit(rm, places) !== isPlace) return rm;
           if (!matchesFloorName(getRoomFloor(rm), editingFloorOriginal)) return rm;
           const wingParts = rm.wing.split('·').map((s) => s.trim());
           const updatedWing =
@@ -274,31 +325,37 @@ export default function SettingsView({
       return;
     }
 
-    if (floors.some((fl) => matchesFloorName(fl, formatted))) {
-      setModalError(`${formatted} is already in your floors list.`);
+    const existingList = isPlace ? places : floors;
+    if (existingList.some((fl) => matchesFloorName(fl, formatted))) {
+      setModalError(`${formatted} is already in your ${isPlace ? 'places' : 'floors'} list.`);
       return;
     }
 
     const parsedCount = newFloorRoomsCount.trim() ? parseInt(newFloorRoomsCount.trim(), 10) : 0;
     if (newFloorRoomsCount.trim() && (Number.isNaN(parsedCount) || parsedCount < 0)) {
-      setModalError('Please enter a valid number of units.');
+      setModalError(isPlace ? 'Please enter a valid number of shops.' : 'Please enter a valid number of units.');
       return;
     }
     if (parsedCount > 50) {
-      setModalError('You can auto-create up to 50 units per floor at once.');
+      setModalError(`You can auto-create up to 50 ${isPlace ? 'shops' : 'units'} at once.`);
       return;
     }
 
-    const updatedFloors = sortFloorsList([...floors, formatted]);
-    const floorIdx = Math.max(
-      0,
-      updatedFloors.findIndex((fl) => matchesFloorName(fl, formatted))
-    );
-    setFloors(updatedFloors);
+    let floorIdx = 0;
+    if (isPlace) {
+      setPlaces([...places, formatted]);
+    } else {
+      const updatedFloors = sortFloorsList([...floors, formatted]);
+      floorIdx = Math.max(
+        0,
+        updatedFloors.findIndex((fl) => matchesFloorName(fl, formatted))
+      );
+      setFloors(updatedFloors);
+    }
 
     const createdRooms: RoomItem[] = [];
     if (parsedCount > 0) {
-      const typeChosen = newFloorDefaultType || roomTypes[0] || '1 BHK';
+      const typeChosen = isPlace ? 'Shop' : newFloorDefaultType || roomTypes[0] || '1 BHK';
       const defaults = getDefaultsForType(typeChosen);
       const parsedRent = parseRupeeAmount(newFloorRent);
       const parsedDeposit = parseRupeeAmount(newFloorDeposit);
@@ -308,14 +365,13 @@ export default function SettingsView({
 
       const baseTimestamp = Date.now();
       for (let i = 0; i < parsedCount; i++) {
-        const roomNumber = getDefaultNextRoomNumber(
-          formatted,
-          [...rooms, ...createdRooms],
-          floorIdx
-        );
+        const roomNumber = isPlace
+          ? getDefaultNextShopNumber(formatted, [...rooms, ...createdRooms])
+          : getDefaultNextRoomNumber(formatted, [...rooms, ...createdRooms], floorIdx);
         createdRooms.push({
           id: `${baseTimestamp}-${i + 1}`,
           roomNumber,
+          unitCategory: isPlace ? 'shop' : 'room',
           floor: formatted,
           wing: formatted,
           type: typeChosen,
@@ -334,12 +390,20 @@ export default function SettingsView({
     setIsFloorModalVisible(false);
     setStatusNotice(
       createdRooms.length > 0
-        ? `Added ${formatted} with ${createdRooms.length} ${createdRooms.length === 1 ? 'unit' : 'units'} (${createdRooms[0].roomNumber}${
-            createdRooms.length > 1
-              ? ` to ${createdRooms[createdRooms.length - 1].roomNumber}`
-              : ''
-          }).`
-        : `Added ${formatted}. First unit will default to ${getDefaultNextRoomNumber(
+        ? `Added ${formatted} with ${createdRooms.length} ${isPlace
+          ? createdRooms.length === 1
+            ? 'shop'
+            : 'shops'
+          : createdRooms.length === 1
+            ? 'unit'
+            : 'units'
+        } (${createdRooms[0].roomNumber}${createdRooms.length > 1
+          ? ` to ${createdRooms[createdRooms.length - 1].roomNumber}`
+          : ''
+        }).`
+        : isPlace
+          ? `Added place "${formatted}". Next default shop: ${getDefaultNextShopNumber(formatted, rooms)}.`
+          : `Added ${formatted}. First unit will default to ${getDefaultNextRoomNumber(
             formatted,
             rooms,
             floorIdx
@@ -348,7 +412,35 @@ export default function SettingsView({
   };
 
   const handleDeleteFloor = (floorName: string) => {
-    setFloors(floors.filter((f) => !matchesFloorName(f, floorName)));
+    const roomsToDelete = rooms.filter(
+      (r) => !isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), floorName)
+    );
+    const nextFloors = floors.filter((f) => !matchesFloorName(f, floorName));
+
+    if (roomsToDelete.length > 0) {
+      void removeRooms(roomsToDelete, { floors: nextFloors });
+      setStatusNotice(`Deleted ${floorName} and ${roomsToDelete.length} room(s).`);
+      return;
+    }
+
+    setFloors(nextFloors);
+    setStatusNotice(`Deleted ${floorName}.`);
+  };
+
+  const handleDeletePlace = (placeName: string) => {
+    const shopsToDelete = rooms.filter(
+      (r) => isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), placeName)
+    );
+    const nextPlaces = places.filter((p) => !matchesFloorName(p, placeName));
+
+    if (shopsToDelete.length > 0) {
+      void removeRooms(shopsToDelete, { places: nextPlaces });
+      setStatusNotice(`Deleted ${placeName} and ${shopsToDelete.length} unit(s).`);
+      return;
+    }
+
+    setPlaces(nextPlaces);
+    setStatusNotice(`Deleted ${placeName}.`);
   };
 
   // --- ROOM TYPE HANDLERS ---
@@ -382,7 +474,7 @@ export default function SettingsView({
     const depNum = parseRupeeAmount(roomTypeDefaultDepositInput);
     const nextDefaultsEntry: RoomTypeDefaultFinancials = {
       rent: formatRupeeAmount(rentNum > 0 ? rentNum : 9000),
-      deposit: formatRupeeAmount(depNum > 0 ? depNum : (rentNum > 0 ? rentNum * 2 : 18000)),
+      deposit: formatRupeeAmount(depNum > 0 ? depNum : rentNum > 0 ? rentNum * 2 : 18000),
     };
 
     if (editingRoomTypeOriginal) {
@@ -396,7 +488,9 @@ export default function SettingsView({
         return;
       }
 
-      const nextTypes = roomTypes.map((t) => (t === editingRoomTypeOriginal ? cleanName : t));
+      const nextTypes = roomTypes.map((t) =>
+        t === editingRoomTypeOriginal ? cleanName : t
+      );
       const nextDefaultsMap = { ...roomTypeDefaults };
       if (editingRoomTypeOriginal !== cleanName) {
         delete nextDefaultsMap[editingRoomTypeOriginal];
@@ -511,16 +605,23 @@ export default function SettingsView({
     setMaintenanceReasons(maintenanceReasons.filter((r) => r !== reason));
   };
 
-  // --- UNIT / ROOM HANDLERS ---
+  // --- UNIT / ROOM HANDLERS (Supports Floors & Places) ---
+  const locationOptions = React.useMemo(() => [...places, ...floors], [places, floors]);
+  const isLocationAPlace = (locationName: string) =>
+    places.some((p) => matchesFloorName(p, locationName));
+
   const handleOpenAddRoomModal = () => {
-    const defaultFloor = floors[0] || 'Floor 1';
-    const floorIdx = Math.max(0, floors.indexOf(defaultFloor));
-    const defaultRoomNo = getDefaultNextRoomNumber(defaultFloor, rooms, floorIdx);
-    const defaultType = roomTypes[0] || '1 BHK';
+    const defaultLocation = places[0] || floors[0] || 'Floor 1';
+    const isPlaceLoc = isLocationAPlace(defaultLocation);
+    const floorIdx = Math.max(0, floors.indexOf(defaultLocation));
+    const defaultRoomNo = isPlaceLoc
+      ? getDefaultNextShopNumber(defaultLocation, rooms)
+      : getDefaultNextRoomNumber(defaultLocation, rooms, floorIdx);
+    const defaultType = isPlaceLoc ? 'Shop' : roomTypes[0] || '1 BHK';
     const typeDefaults = getDefaultsForType(defaultType);
 
     setEditingRoomId(null);
-    setNewRoomFloor(defaultFloor);
+    setNewRoomFloor(defaultLocation);
     setNewRoomNumber(defaultRoomNo);
     setNewWingSuffix('');
     setNewType(defaultType);
@@ -529,6 +630,7 @@ export default function SettingsView({
     setNewTenantPhone('');
     setNewRent(String(parseRupeeAmount(typeDefaults.rent)));
     setNewDeposit(String(parseRupeeAmount(typeDefaults.deposit)));
+    setNewPendingBalance('0');
     setIsRoomFloorDropdownOpen(false);
     setIsRoomTypeDropdownOpen(false);
     setModalError(null);
@@ -551,6 +653,7 @@ export default function SettingsView({
     setNewTenantPhone(primary?.phone ?? '');
     setNewRent(String(parseRupeeAmount(room.monthlyRent)));
     setNewDeposit(String(parseRupeeAmount(room.depositAmount)));
+    setNewPendingBalance(String(parseRupeeAmount(room.pendingBalance || '0')));
     setIsRoomFloorDropdownOpen(false);
     setIsRoomTypeDropdownOpen(false);
     setModalError(null);
@@ -558,13 +661,21 @@ export default function SettingsView({
   };
 
   const handleSelectRoomFloorInModal = (floorName: string) => {
+    const isPlaceLoc = isLocationAPlace(floorName);
     const floorIdx = Math.max(
       0,
       floors.findIndex((f) => matchesFloorName(f, floorName))
     );
     setNewRoomFloor(floorName);
     if (!editingRoomId) {
-      setNewRoomNumber(getDefaultNextRoomNumber(floorName, rooms, floorIdx));
+      setNewRoomNumber(
+        isPlaceLoc
+          ? getDefaultNextShopNumber(floorName, rooms)
+          : getDefaultNextRoomNumber(floorName, rooms, floorIdx)
+      );
+      if (!isPlaceLoc && (!newType || newType === 'Shop')) {
+        setNewType(roomTypes[0] || '1 BHK');
+      }
     }
     setIsRoomFloorDropdownOpen(false);
     if (modalError) setModalError(null);
@@ -579,13 +690,17 @@ export default function SettingsView({
   };
 
   const handleSaveRoom = () => {
+    const isPlaceLoc = isLocationAPlace(newRoomFloor);
     const floorIdx = Math.max(
       0,
       floors.findIndex((f) => matchesFloorName(f, newRoomFloor))
     );
     const rawNum =
-      newRoomNumber.trim() || getDefaultNextRoomNumber(newRoomFloor, rooms, floorIdx);
-    const formattedRoomNumber = normalizeRoomNumberInput(rawNum);
+      newRoomNumber.trim() ||
+      (isPlaceLoc
+        ? getDefaultNextShopNumber(newRoomFloor, rooms)
+        : getDefaultNextRoomNumber(newRoomFloor, rooms, floorIdx));
+    const formattedRoomNumber = normalizeRoomNumberInput(rawNum, isPlaceLoc);
 
     if (
       rooms.some(
@@ -595,21 +710,29 @@ export default function SettingsView({
           r.roomNumber.trim().toLowerCase() === formattedRoomNumber.toLowerCase()
       )
     ) {
-      setModalError(`${formattedRoomNumber} already exists on ${newRoomFloor}.`);
+      setModalError(`${formattedRoomNumber} already exists in ${newRoomFloor}.`);
       return;
     }
 
     if (newStatus !== 'Vacant' && !newTenant.trim()) {
-      setModalError('Please enter a primary resident name for an occupied unit.');
+      setModalError(
+        isPlaceLoc
+          ? 'Please enter tenant or shopkeeper name for an occupied unit.'
+          : 'Please enter a primary resident name for an occupied unit.'
+      );
       return;
     }
 
-    const typeSelected = newType.trim() || roomTypes[0] || '1 BHK';
+    const typeSelected = isPlaceLoc
+      ? 'Shop'
+      : newType.trim() || roomTypes[0] || '1 BHK';
     const defaults = getDefaultsForType(typeSelected);
     const rentNum = parseRupeeAmount(newRent);
     const depositNum = parseRupeeAmount(newDeposit);
+    const pendingBalNum = newStatus === 'Vacant' ? 0 : parseRupeeAmount(newPendingBalance || '0');
     const rentFormatted = rentNum > 0 ? formatRupeeAmount(rentNum) : defaults.rent;
     const depositFormatted = depositNum > 0 ? formatRupeeAmount(depositNum) : defaults.deposit;
+    const pendingBalFormatted = formatRupeeAmount(pendingBalNum);
     const cleanWingSuffix = newWingSuffix.trim();
     const wingLabel = cleanWingSuffix ? `${newRoomFloor} · ${cleanWingSuffix}` : newRoomFloor;
 
@@ -624,10 +747,10 @@ export default function SettingsView({
         updatedMembers = existing.members.map((m, i) =>
           i === 0
             ? {
-                ...m,
-                name: newTenant.trim(),
-                phone: newTenantPhone.trim() || m.phone,
-              }
+              ...m,
+              name: newTenant.trim(),
+              phone: newTenantPhone.trim() || m.phone,
+            }
             : m
         );
       } else {
@@ -635,7 +758,7 @@ export default function SettingsView({
           {
             id: `${Date.now()}`,
             name: newTenant.trim(),
-            role: 'Primary Resident',
+            role: isPlaceLoc ? 'Primary Tenant' : 'Primary Resident',
             phone: newTenantPhone.trim(),
           },
         ];
@@ -643,23 +766,28 @@ export default function SettingsView({
 
       const updatedRoom: RoomItem = {
         ...existing,
+        unitCategory: isPlaceLoc ? 'shop' : 'room',
         roomNumber: formattedRoomNumber,
         floor: newRoomFloor,
         wing: wingLabel,
         type: typeSelected,
         monthlyRent: rentFormatted,
         depositAmount: depositFormatted,
+        pendingBalance: pendingBalFormatted,
         status: newStatus,
         joinedDate:
           newStatus === 'Vacant' ? undefined : existing.joinedDate || formatShortDate(),
-        bookingType: newStatus === 'Vacant' ? undefined : existing.bookingType || 'Family',
+        bookingType:
+          newStatus === 'Vacant'
+            ? undefined
+            : existing.bookingType || (isPlaceLoc ? 'Business' : 'Family'),
         members: updatedMembers,
       };
 
       void upsertSingleRoom(updatedRoom);
       setIsRoomModalVisible(false);
       setModalError(null);
-      setStatusNotice(`Updated ${updatedRoom.roomNumber} (${updatedRoom.type}).`);
+      setStatusNotice(`Updated ${updatedRoom.roomNumber} (${newRoomFloor}).`);
       return;
     }
 
@@ -667,25 +795,27 @@ export default function SettingsView({
       newStatus === 'Vacant'
         ? []
         : [
-            {
-              id: Date.now().toString(),
-              name: newTenant.trim(),
-              role: 'Primary Resident',
-              phone: newTenantPhone.trim(),
-            },
-          ];
+          {
+            id: Date.now().toString(),
+            name: newTenant.trim(),
+            role: isPlaceLoc ? 'Primary Tenant' : 'Primary Resident',
+            phone: newTenantPhone.trim(),
+          },
+        ];
 
     const newRoom: RoomItem = {
       id: Date.now().toString(),
       roomNumber: formattedRoomNumber,
+      unitCategory: isPlaceLoc ? 'shop' : 'room',
       floor: newRoomFloor,
       wing: wingLabel,
       type: typeSelected,
       monthlyRent: rentFormatted,
       depositAmount: depositFormatted,
+      pendingBalance: pendingBalFormatted,
       status: newStatus,
       joinedDate: newStatus !== 'Vacant' ? formatShortDate() : undefined,
-      bookingType: newStatus !== 'Vacant' ? 'Family' : undefined,
+      bookingType: newStatus !== 'Vacant' ? (isPlaceLoc ? 'Business' : 'Family') : undefined,
       members,
     };
 
@@ -700,19 +830,12 @@ export default function SettingsView({
     setIsRoomTypeDropdownOpen(false);
     setModalError(null);
     setIsRoomModalVisible(false);
-    setStatusNotice(`${newRoom.roomNumber} (${newRoom.type}) added to ${newRoomFloor}.`);
+    setStatusNotice(`${newRoom.roomNumber} added to ${newRoomFloor}.`);
   };
 
   const handleDeleteRoom = (room: RoomItem) => {
-    setConfirmDialog({
-      title: 'Delete Unit',
-      message: `Delete ${room.roomNumber} (${getRoomFloor(room)})? Its rent and deposit records will also be removed.`,
-      confirmLabel: 'Delete',
-      onConfirm: () => {
-        void removeRoom(room);
-        setConfirmDialog(null);
-      },
-    });
+    void removeRoom(room);
+    setStatusNotice(`Deleted ${room.roomNumber} (${getRoomFloor(room)}).`);
   };
 
   // --- RENT COLLECTION RULES HANDLER ---
@@ -737,6 +860,7 @@ export default function SettingsView({
     [rooms]
   );
 
+  const isModalSelectedPlace = isLocationAPlace(newRoomFloor);
   const selectedFloorCountInModal = rooms.filter((r) =>
     matchesFloorName(getRoomFloor(r), newRoomFloor)
   ).length;
@@ -744,11 +868,9 @@ export default function SettingsView({
     0,
     floors.findIndex((f) => matchesFloorName(f, newRoomFloor))
   );
-  const suggestedRoomNumInModal = getDefaultNextRoomNumber(
-    newRoomFloor,
-    rooms,
-    selectedFloorIdxInModal
-  );
+  const suggestedRoomNumInModal = isModalSelectedPlace
+    ? getDefaultNextShopNumber(newRoomFloor, rooms)
+    : getDefaultNextRoomNumber(newRoomFloor, rooms, selectedFloorIdxInModal);
 
   return (
     <KeyboardAvoidingView
@@ -801,414 +923,500 @@ export default function SettingsView({
           ) : (
             <>
 
-          {statusNotice ? (
-            <View style={styles.noticeBanner}>
-              <Text style={styles.noticeBannerText}>{statusNotice}</Text>
-              <TouchableOpacity onPress={() => setStatusNotice(null)}>
-                <Text style={styles.noticeDismissText}>Dismiss</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
+              {statusNotice ? (
+                <View style={styles.noticeBanner}>
+                  <Text style={styles.noticeBannerText}>{statusNotice}</Text>
+                  <TouchableOpacity onPress={() => setStatusNotice(null)}>
+                    <Text style={styles.noticeDismissText}>Dismiss</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
 
-          {/* Section: Floors Management */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>FLOORS ({floors.length})</Text>
-            <TouchableOpacity
-              style={styles.addAptButton}
-              onPress={handleOpenAddFloorModal}
-              activeOpacity={0.7}
-            >
-              <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-              <Text style={styles.addAptButtonText}>Add Floor</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.apartmentsCard}>
-            {floors.map((floorName, idx) => {
-              const isLast = idx === floors.length - 1;
-              const floorRooms = rooms.filter((r) =>
-                matchesFloorName(getRoomFloor(r), floorName)
-              );
-              const nextDefaultRoom = getDefaultNextRoomNumber(floorName, rooms, idx);
-
-              return (
-                <React.Fragment key={floorName}>
-                  <View style={styles.apartmentItemRow}>
-                    <View style={styles.aptIconCircle}>
-                      <Feather name="layers" size={Typography.iconSize.base} color={Palette.accentText} />
-                    </View>
-
-                    <View style={styles.aptDetailsCol}>
-                      <Text style={styles.aptNameText}>{floorName}</Text>
-                      <Text style={styles.aptSubText}>
-                        {floorRooms.length} {floorRooms.length === 1 ? 'unit' : 'units'} · Next default: {nextDefaultRoom}
-                      </Text>
-                    </View>
-
-                    <View style={styles.rowActions}>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleOpenEditFloorModal(floorName)}
-                      >
-                        <Feather name="edit-2" size={15} color={Palette.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleDeleteFloor(floorName)}
-                      >
-                        <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                  {!isLast && <View style={styles.divider} />}
-                </React.Fragment>
-              );
-            })}
-          </View>
-
-          {/* Section: Room Types Management */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>ROOM TYPES ({roomTypes.length})</Text>
-            <TouchableOpacity
-              style={styles.addAptButton}
-              onPress={handleOpenAddRoomTypeModal}
-              activeOpacity={0.7}
-            >
-              <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-              <Text style={styles.addAptButtonText}>Add Room Type</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.apartmentsCard}>
-            {roomTypes.map((type, idx) => {
-              const isLast = idx === roomTypes.length - 1;
-              const countForType = rooms.filter(
-                (r) =>
-                  r.type.toLowerCase().trim() === type.toLowerCase().trim() ||
-                  r.type.toLowerCase().includes(type.toLowerCase())
-              ).length;
-              const typeDefaults = getDefaultsForType(type);
-
-              return (
-                <React.Fragment key={type}>
-                  <View style={styles.apartmentItemRow}>
-                    <View style={styles.aptIconCircle}>
-                      <MaterialCommunityIcons name="floor-plan" size={20} color={Palette.accentText} />
-                    </View>
-
-                    <View style={styles.aptDetailsCol}>
-                      <Text style={styles.aptNameText}>{type}</Text>
-                      <Text style={styles.aptSubText}>
-                        {countForType} {countForType === 1 ? 'unit' : 'units'} · Default {typeDefaults.rent} / {typeDefaults.deposit}
-                      </Text>
-                    </View>
-
-                    <View style={styles.rowActions}>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleOpenEditRoomTypeModal(type)}
-                      >
-                        <Feather name="edit-2" size={15} color={Palette.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleDeleteRoomType(type)}
-                      >
-                        <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                  {!isLast && <View style={styles.divider} />}
-                </React.Fragment>
-              );
-            })}
-          </View>
-
-          {/* Section: Units Management */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>UNITS LIST ({rooms.length})</Text>
-            <TouchableOpacity
-              style={styles.addAptButton}
-              onPress={handleOpenAddRoomModal}
-              activeOpacity={0.7}
-            >
-              <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-              <Text style={styles.addAptButtonText}>Add Unit</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.apartmentsCard}>
-            {sortedSettingsRooms.length === 0 ? (
-              <View style={styles.emptySettingsRow}>
-                <Text style={styles.emptySettingsText}>
-                  No units configured yet. Tap + Add Unit to create one.
-                </Text>
+              {/* Section: Floors Management */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>FLOORS</Text>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddFloorModal}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Floor</Text>
+                </TouchableOpacity>
               </View>
-            ) : (
-              sortedSettingsRooms.map((rm, idx) => {
-                const isLast = idx === sortedSettingsRooms.length - 1;
-                const isOccupied = rm.status === 'Occupied';
-                const isRentDue = rm.status === 'Rent due';
-                const isVacant = rm.status === 'Vacant';
-                return (
-                  <React.Fragment key={rm.id}>
-                    <View style={styles.apartmentItemRow}>
-                      <View style={styles.aptIconCircle}>
-                        <MaterialCommunityIcons name="door-open" size={20} color={Palette.accentText} />
-                      </View>
 
-                      <View style={styles.aptDetailsCol}>
-                        <View style={styles.aptTitleRow}>
-                          <Text style={styles.aptNameText}>{rm.roomNumber}</Text>
-                          <Text
-                            style={[
-                              styles.roomStatusTag,
-                              isOccupied && { color: Palette.status.occupied.text },
-                              isRentDue && { color: Palette.status.due.text },
-                              isVacant && { color: Palette.status.vacant.text },
-                            ]}
-                          >
-                            {rm.status}
+              <View style={styles.apartmentsCard}>
+                {floors.length === 0 ? (
+                  <View style={styles.emptySettingsRow}>
+                    <Text style={styles.emptySettingsText}>
+                      No floors added yet. Tap + Add Floor to add floors.
+                    </Text>
+                  </View>
+                ) : (
+                floors.map((floorName, idx) => {
+                  const isLast = idx === floors.length - 1;
+                  const floorRooms = rooms.filter(
+                    (r) => !isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), floorName)
+                  );
+                  const nextDefaultRoom = getDefaultNextRoomNumber(floorName, rooms, idx);
+
+                  return (
+                    <React.Fragment key={floorName}>
+                      <View style={styles.apartmentItemRow}>
+                        <View style={styles.aptIconCircle}>
+                          <Feather name="layers" size={Typography.iconSize.base} color={Palette.accentText} />
+                        </View>
+
+                        <View style={styles.aptDetailsCol}>
+                          <Text style={styles.aptNameText}>{floorName}</Text>
+                          <Text style={styles.aptSubText}>
+                            {floorRooms.length} {floorRooms.length === 1 ? 'unit' : 'units'} · Next default: {nextDefaultRoom}
                           </Text>
                         </View>
-                        <Text style={styles.aptSubText}>
-                          {getRoomFloor(rm)} · {rm.type}
-                        </Text>
-                        <Text style={styles.aptRoomsText}>
-                          Rent: {rm.monthlyRent} · Deposit: {rm.depositAmount}
-                        </Text>
+
+                        <View style={styles.rowActions}>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleOpenEditFloorModal(floorName)}
+                          >
+                            <Feather name="edit-2" size={15} color={Palette.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleDeleteFloor(floorName)}
+                          >
+                            <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                          </TouchableOpacity>
+                        </View>
                       </View>
+                      {!isLast && <View style={styles.divider} />}
+                    </React.Fragment>
+                  );
+                }))}
+              </View>
 
-                      <View style={styles.rowActions}>
-                        <TouchableOpacity
-                          style={styles.iconActionBtn}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          onPress={() => handleOpenEditRoomModal(rm)}
-                        >
-                          <Feather name="edit-2" size={15} color={Palette.primary} />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={styles.iconActionBtn}
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                          onPress={() => handleDeleteRoom(rm)}
-                        >
-                          <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                    {!isLast && <View style={styles.divider} />}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </View>
+              {/* Section: Places Management (For Shop / Commercial Locations) */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>PLACES</Text>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddPlaceModal}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Place</Text>
+                </TouchableOpacity>
+              </View>
 
-          {/* Section: Maintenance Reasons */}
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>MAINTENANCE REASONS ({maintenanceReasons.length})</Text>
-            <TouchableOpacity
-              style={styles.addAptButton}
-              onPress={handleOpenAddReasonModal}
-              activeOpacity={0.7}
-            >
-              <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-              <Text style={styles.addAptButtonText}>Add Reason</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.apartmentsCard}>
-            {maintenanceReasons.map((reason, idx) => {
-              const isLast = idx === maintenanceReasons.length - 1;
-              return (
-                <React.Fragment key={reason}>
-                  <View style={styles.apartmentItemRow}>
-                    <View style={styles.aptIconCircle}>
-                      <Feather name="tool" size={Typography.iconSize.base} color={Palette.accentText} />
-                    </View>
-
-                    <View style={styles.aptDetailsCol}>
-                      <Text style={styles.aptNameText}>{reason}</Text>
-                      <Text style={styles.aptSubText}>Available in Maintenance Categories</Text>
-                    </View>
-
-                    <View style={styles.rowActions}>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleOpenEditReasonModal(reason)}
-                      >
-                        <Feather name="edit-2" size={15} color={Palette.primary} />
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        onPress={() => handleDeleteReason(reason)}
-                      >
-                        <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                      </TouchableOpacity>
-                    </View>
+              <View style={styles.apartmentsCard}>
+                {places.length === 0 ? (
+                  <View style={styles.emptySettingsRow}>
+                    <Text style={styles.emptySettingsText}>
+                      No places added yet. Tap + Add Place to organize shops by location.
+                    </Text>
                   </View>
-                  {!isLast && <View style={styles.divider} />}
-                </React.Fragment>
-              );
-            })}
-          </View>
+                ) : (
+                  places.map((placeName, idx) => {
+                    const isLast = idx === places.length - 1;
+                    const placeShops = rooms.filter(
+                      (r) => isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), placeName)
+                    );
+                    const nextDefaultShop = getDefaultNextShopNumber(placeName, rooms);
 
-          {/* Rent Collection Rules */}
-          <View style={styles.card}>
-            <Text style={styles.sectionHeader}>RENT COLLECTION RULES</Text>
+                    return (
+                      <React.Fragment key={placeName}>
+                        <View style={styles.apartmentItemRow}>
+                          <View style={styles.aptIconCircle}>
+                            <Feather name="map-pin" size={Typography.iconSize.base} color={Palette.accentText} />
+                          </View>
 
-            <Text style={styles.fieldLabel}>Rent Due Cycle</Text>
-            <View style={styles.presetChipsRow}>
-              {RENT_CYCLE_PRESETS.map((preset) => {
-                const active = rentCycleDay.trim().toLowerCase() === preset.toLowerCase();
-                return (
-                  <TouchableOpacity
-                    key={preset}
-                    style={[styles.presetChip, active && styles.presetChipActive]}
-                    onPress={() => {
-                      setDraftRentCycleDay(null);
-                      void updateSettings({ rentCycleDay: preset });
-                      setStatusNotice(`Rent due cycle set to ${preset}.`);
-                    }}
-                  >
-                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
-                      {preset}
+                          <View style={styles.aptDetailsCol}>
+                            <Text style={styles.aptNameText}>{placeName}</Text>
+                            <Text style={styles.aptSubText}>
+                              {placeShops.length} {placeShops.length === 1 ? 'shop' : 'shops'} · Next default: {nextDefaultShop}
+                            </Text>
+                          </View>
+
+                          <View style={styles.rowActions}>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleOpenEditPlaceModal(placeName)}
+                            >
+                              <Feather name="edit-2" size={15} color={Palette.primary} />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleDeletePlace(placeName)}
+                            >
+                              <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                        {!isLast && <View style={styles.divider} />}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* Section: Room Types Management */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>ROOM TYPES </Text>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddRoomTypeModal}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Room Type</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.apartmentsCard}>
+                {roomTypes.length === 0 ? (
+                  <View style={styles.emptySettingsRow}>
+                    <Text style={styles.emptySettingsText}>
+                      No room types added yet. Tap + Add Room Type to add one.
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            <TextInput
-              style={styles.textInput}
-              value={rentCycleDay}
-              onChangeText={setDraftRentCycleDay}
-              placeholder="e.g. 1st of month"
-              placeholderTextColor={Palette.textMuted}
-            />
+                  </View>
+                ) : (
+                roomTypes.map((type, idx) => {
+                  const isLast = idx === roomTypes.length - 1;
+                  const countForType = rooms.filter(
+                    (r) =>
+                      !isShopUnit(r, places) &&
+                      (r.type.toLowerCase().trim() === type.toLowerCase().trim() ||
+                        r.type.toLowerCase().includes(type.toLowerCase()))
+                  ).length;
+                  const typeDefaults = getDefaultsForType(type);
 
-            <Text style={styles.fieldLabel}>Grace Period</Text>
-            <View style={styles.presetChipsRow}>
-              {GRACE_PERIOD_PRESETS.map((preset) => {
-                const active = gracePeriod.trim().toLowerCase() === preset.toLowerCase();
-                return (
-                  <TouchableOpacity
-                    key={preset}
-                    style={[styles.presetChip, active && styles.presetChipActive]}
-                    onPress={() => {
-                      setDraftGracePeriod(null);
-                      void updateSettings({ gracePeriod: preset });
-                      setStatusNotice(`Grace period set to ${preset}.`);
-                    }}
-                  >
-                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
-                      {preset}
+                  return (
+                    <React.Fragment key={type}>
+                      <View style={styles.apartmentItemRow}>
+                        <View style={styles.aptIconCircle}>
+                          <MaterialCommunityIcons name="floor-plan" size={20} color={Palette.accentText} />
+                        </View>
+
+                        <View style={styles.aptDetailsCol}>
+                          <Text style={styles.aptNameText}>{type}</Text>
+                          <Text style={styles.aptSubText}>
+                            {countForType} {countForType === 1 ? 'unit' : 'units'} · Default {typeDefaults.rent} / {typeDefaults.deposit}
+                          </Text>
+                        </View>
+
+                        <View style={styles.rowActions}>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleOpenEditRoomTypeModal(type)}
+                          >
+                            <Feather name="edit-2" size={15} color={Palette.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleDeleteRoomType(type)}
+                          >
+                            <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                      {!isLast && <View style={styles.divider} />}
+                    </React.Fragment>
+                  );
+                }))}
+              </View>
+
+              {/* Section: Units Management (Rooms across Floors & Places) */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>UNITS LIST</Text>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddRoomModal}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Room</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.apartmentsCard}>
+                {sortedSettingsRooms.length === 0 ? (
+                  <View style={styles.emptySettingsRow}>
+                    <Text style={styles.emptySettingsText}>
+                      No rooms configured yet. Tap + Add Room to add one under a Floor or Place.
                     </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                  </View>
+                ) : (
+                  sortedSettingsRooms.map((rm, idx) => {
+                    const isLast = idx === sortedSettingsRooms.length - 1;
+                    const isOccupied = rm.status === 'Occupied';
+                    const isRentDue = rm.status === 'Rent due';
+                    const isVacant = rm.status === 'Vacant';
+                    const isShop = isShopUnit(rm, places);
+                    return (
+                      <React.Fragment key={rm.id}>
+                        <View style={styles.apartmentItemRow}>
+                          <View style={styles.aptIconCircle}>
+                            <MaterialCommunityIcons
+                              name={isShop ? 'storefront-outline' : 'door-open'}
+                              size={20}
+                              color={Palette.accentText}
+                            />
+                          </View>
 
-            <View style={styles.twoColRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>Custom Grace Period</Text>
+                          <View style={styles.aptDetailsCol}>
+                            <View style={styles.aptTitleRow}>
+                              <Text style={styles.aptNameText}>{rm.roomNumber}</Text>
+                              <Text
+                                style={[
+                                  styles.roomStatusTag,
+                                  isOccupied && { color: Palette.status.occupied.text },
+                                  isRentDue && { color: Palette.status.due.text },
+                                  isVacant && { color: Palette.status.vacant.text },
+                                ]}
+                              >
+                                {rm.status}
+                              </Text>
+                            </View>
+                            <Text style={styles.aptSubText}>
+                              {getRoomFloor(rm)} · {rm.type}
+                            </Text>
+                            <Text style={styles.aptRoomsText}>
+                              Rent: {rm.monthlyRent} · Deposit: {rm.depositAmount}
+                            </Text>
+                          </View>
+
+                          <View style={styles.rowActions}>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleOpenEditRoomModal(rm)}
+                            >
+                              <Feather name="edit-2" size={15} color={Palette.primary} />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleDeleteRoom(rm)}
+                            >
+                              <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                        {!isLast && <View style={styles.divider} />}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* Section: Maintenance Reasons */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>MAINTENANCE REASONS</Text>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddReasonModal}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Reason</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.apartmentsCard}>
+                {maintenanceReasons.map((reason, idx) => {
+                  const isLast = idx === maintenanceReasons.length - 1;
+                  return (
+                    <React.Fragment key={reason}>
+                      <View style={styles.apartmentItemRow}>
+                        <View style={styles.aptIconCircle}>
+                          <Feather name="tool" size={Typography.iconSize.base} color={Palette.accentText} />
+                        </View>
+
+                        <View style={styles.aptDetailsCol}>
+                          <Text style={styles.aptNameText}>{reason}</Text>
+                          <Text style={styles.aptSubText}>Available in Maintenance Categories</Text>
+                        </View>
+
+                        <View style={styles.rowActions}>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleOpenEditReasonModal(reason)}
+                          >
+                            <Feather name="edit-2" size={15} color={Palette.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleDeleteReason(reason)}
+                          >
+                            <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                      {!isLast && <View style={styles.divider} />}
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+
+              {/* Rent Collection Rules */}
+              <View style={styles.card}>
+                <Text style={styles.sectionHeader}>RENT COLLECTION RULES</Text>
+
+                <Text style={styles.fieldLabel}>Rent Due Cycle</Text>
+                <View style={styles.presetChipsRow}>
+                  {RENT_CYCLE_PRESETS.map((preset) => {
+                    const active = rentCycleDay.trim().toLowerCase() === preset.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={preset}
+                        style={[styles.presetChip, active && styles.presetChipActive]}
+                        onPress={() => {
+                          setDraftRentCycleDay(null);
+                          void updateSettings({ rentCycleDay: preset });
+                          setStatusNotice(`Rent due cycle set to ${preset}.`);
+                        }}
+                      >
+                        <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                          {preset}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
                 <TextInput
                   style={styles.textInput}
-                  value={gracePeriod}
-                  onChangeText={setDraftGracePeriod}
-                  placeholder="e.g. 5 days"
+                  value={rentCycleDay}
+                  onChangeText={setDraftRentCycleDay}
+                  placeholder="e.g. 1st of month"
                   placeholderTextColor={Palette.textMuted}
                 />
+
+                <Text style={styles.fieldLabel}>Grace Period</Text>
+                <View style={styles.presetChipsRow}>
+                  {GRACE_PERIOD_PRESETS.map((preset) => {
+                    const active = gracePeriod.trim().toLowerCase() === preset.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={preset}
+                        style={[styles.presetChip, active && styles.presetChipActive]}
+                        onPress={() => {
+                          setDraftGracePeriod(null);
+                          void updateSettings({ gracePeriod: preset });
+                          setStatusNotice(`Grace period set to ${preset}.`);
+                        }}
+                      >
+                        <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                          {preset}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.twoColRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Custom Grace Period</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={gracePeriod}
+                      onChangeText={setDraftGracePeriod}
+                      placeholder="e.g. 5 days"
+                      placeholderTextColor={Palette.textMuted}
+                    />
+                  </View>
+                  <View style={{ width: 12 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.fieldLabel}>Late Fee</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={lateFee}
+                      onChangeText={setDraftLateFee}
+                      placeholder="e.g. ₹500"
+                      placeholderTextColor={Palette.textMuted}
+                    />
+                  </View>
+                </View>
               </View>
-              <View style={{ width: 12 }} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.fieldLabel}>Late Fee</Text>
-                <TextInput
-                  style={styles.textInput}
-                  value={lateFee}
-                  onChangeText={setDraftLateFee}
-                  placeholder="e.g. ₹500"
-                  placeholderTextColor={Palette.textMuted}
-                />
+
+              {/* Automated Notifications */}
+              <View style={styles.card}>
+                <Text style={styles.sectionHeader}>AUTOMATED REMINDERS</Text>
+
+                <View style={styles.switchRow}>
+                  <View style={styles.switchTextCol}>
+                    <Text style={styles.switchTitle}>WhatsApp Rent Reminders</Text>
+                    <Text style={styles.switchSub}>
+                      {autoReminder
+                        ? `Active · Notice 3 days before ${rentCycleDay}`
+                        : 'Paused · Tap to enable monthly reminders'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={autoReminder}
+                    onValueChange={(val) => void updateSettings({ autoReminder: val })}
+                    trackColor={{ false: Palette.border, true: Palette.primary }}
+                    thumbColor={Palette.surface}
+                  />
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.switchRow}>
+                  <View style={styles.switchTextCol}>
+                    <Text style={styles.switchTitle}>Maintenance Task Status</Text>
+                    <Text style={styles.switchSub}>
+                      {maintenanceNotify
+                        ? 'Active · Push updates when repair work completes'
+                        : 'Paused · Tap to enable repair status alerts'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={maintenanceNotify}
+                    onValueChange={(val) => void updateSettings({ maintenanceNotify: val })}
+                    trackColor={{ false: Palette.border, true: Palette.primary }}
+                    thumbColor={Palette.surface}
+                  />
+                </View>
               </View>
-            </View>
-          </View>
 
-          {/* Automated Notifications */}
-          <View style={styles.card}>
-            <Text style={styles.sectionHeader}>AUTOMATED REMINDERS</Text>
+              {/* Workspace Data Management */}
+              <View style={styles.card}>
+                <Text style={styles.sectionHeader}>WORKSPACE DATA</Text>
 
-            <View style={styles.switchRow}>
-              <View style={styles.switchTextCol}>
-                <Text style={styles.switchTitle}>WhatsApp Rent Reminders</Text>
-                <Text style={styles.switchSub}>
-                  {autoReminder
-                    ? `Active · Notice 3 days before ${rentCycleDay}`
-                    : 'Paused · Tap to enable monthly reminders'}
-                </Text>
+                <TouchableOpacity
+                  style={styles.switchRow}
+                  activeOpacity={0.75}
+                  onPress={() =>
+                    setConfirmDialog({
+                      title: 'Clear All Data',
+                      message:
+                        'Delete all units, rent records, deposits, transactions, and notifications to start with a blank building?',
+                      confirmLabel: 'Clear All',
+                      onConfirm: () => {
+                        setConfirmDialog(null);
+                        void clearAllWorkspaceData();
+                        setStatusNotice('All workspace records cleared.');
+                      },
+                    })
+                  }
+                >
+                  <View style={styles.switchTextCol}>
+                    <Text style={[styles.switchTitle, { color: Palette.status.overdue.text }]}>
+                      Start With Blank Workspace
+                    </Text>
+                    <Text style={styles.switchSub}>Clear sample units & records to add your own</Text>
+                  </View>
+                  <Feather name="trash-2" size={Typography.iconSize.sm} color={Palette.status.overdue.text} />
+                </TouchableOpacity>
               </View>
-              <Switch
-                value={autoReminder}
-                onValueChange={(val) => void updateSettings({ autoReminder: val })}
-                trackColor={{ false: Palette.border, true: Palette.primary }}
-                thumbColor={Palette.surface}
-              />
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.switchRow}>
-              <View style={styles.switchTextCol}>
-                <Text style={styles.switchTitle}>Maintenance Task Status</Text>
-                <Text style={styles.switchSub}>
-                  {maintenanceNotify
-                    ? 'Active · Push updates when repair work completes'
-                    : 'Paused · Tap to enable repair status alerts'}
-                </Text>
-              </View>
-              <Switch
-                value={maintenanceNotify}
-                onValueChange={(val) => void updateSettings({ maintenanceNotify: val })}
-                trackColor={{ false: Palette.border, true: Palette.primary }}
-                thumbColor={Palette.surface}
-              />
-            </View>
-          </View>
-
-          {/* Workspace Data Management */}
-          <View style={styles.card}>
-            <Text style={styles.sectionHeader}>WORKSPACE DATA</Text>
-
-            <TouchableOpacity
-              style={styles.switchRow}
-              activeOpacity={0.75}
-              onPress={() =>
-                setConfirmDialog({
-                  title: 'Clear All Data',
-                  message:
-                    'Delete all units, rent records, deposits, transactions, and notifications to start with a blank building?',
-                  confirmLabel: 'Clear All',
-                  onConfirm: () => {
-                    setConfirmDialog(null);
-                    void clearAllWorkspaceData();
-                    setStatusNotice('All workspace records cleared.');
-                  },
-                })
-              }
-            >
-              <View style={styles.switchTextCol}>
-                <Text style={[styles.switchTitle, { color: Palette.status.overdue.text }]}>
-                  Start With Blank Workspace
-                </Text>
-                <Text style={styles.switchSub}>Clear sample units & records to add your own</Text>
-              </View>
-              <Feather name="trash-2" size={Typography.iconSize.sm} color={Palette.status.overdue.text} />
-            </TouchableOpacity>
-          </View>
             </>
           )}
         </View>
@@ -1230,156 +1438,196 @@ export default function SettingsView({
               </TouchableWithoutFeedback>
 
               <View style={[styles.modalContent, cardMaxHeightStyle]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingFloorOriginal ? 'Rename Floor' : 'Add Floor'}
-              </Text>
-              <TouchableOpacity onPress={() => setIsFloorModalVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    {floorModalCategory === 'place'
+                      ? editingFloorOriginal
+                        ? 'Rename Place'
+                        : 'Add Place'
+                      : editingFloorOriginal
+                        ? 'Rename Floor'
+                        : 'Add Floor'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setIsFloorModalVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Floor Name / Number *</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Floor 4, Ground Floor"
-                placeholderTextColor={Palette.textMuted}
-                value={floorNameInput}
-                onChangeText={(txt) => {
-                  setFloorNameInput(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              {!editingFloorOriginal && (
-                <>
-                  <Text style={styles.inputLabel}>Initial Units on Floor (Optional)</Text>
+                  <Text style={styles.inputLabel}>
+                    {floorModalCategory === 'place' ? 'Place / Location Name *' : 'Floor Name / Number *'}
+                  </Text>
                   <TextInput
                     style={styles.inputField}
-                    placeholder="e.g. 3 (auto-sets Room 401, 402...)"
+                    placeholder={
+                      floorModalCategory === 'place'
+                        ? 'e.g. MG Road, Market Complex'
+                        : 'e.g. Floor 4, Ground Floor'
+                    }
                     placeholderTextColor={Palette.textMuted}
-                    keyboardType="numeric"
-                    value={newFloorRoomsCount}
+                    value={floorNameInput}
                     onChangeText={(txt) => {
-                      setNewFloorRoomsCount(txt);
+                      setFloorNameInput(txt);
                       if (modalError) setModalError(null);
                     }}
                   />
 
-                  {(parseInt(newFloorRoomsCount.trim(), 10) || 0) > 0 && (
+                  {!editingFloorOriginal && (
                     <>
-                      <Text style={styles.inputLabel}>Default Room Type</Text>
-                      <View style={styles.chipsWrap}>
-                        {roomTypes.map((type) => {
-                          const active = newFloorDefaultType === type;
-                          return (
-                            <TouchableOpacity
-                              key={type}
-                              style={[styles.typeChip, active && styles.typeChipActive]}
-                              onPress={() => {
-                                const d = getDefaultsForType(type);
-                                setNewFloorDefaultType(type);
-                                setNewFloorRent(String(parseRupeeAmount(d.rent)));
-                                setNewFloorDeposit(String(parseRupeeAmount(d.deposit)));
-                              }}
-                            >
-                              <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
-                                {type}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
+                      <Text style={styles.inputLabel}>
+                        {floorModalCategory === 'place'
+                          ? 'Initial Shops at Place (Optional)'
+                          : 'Initial Units on Floor (Optional)'}
+                      </Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder={
+                          floorModalCategory === 'place'
+                            ? 'e.g. 2 (auto-sets Shop 1, Shop 2...)'
+                            : 'e.g. 3 (auto-sets Room 401, 402...)'
+                        }
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={newFloorRoomsCount}
+                        onChangeText={(txt) => {
+                          setNewFloorRoomsCount(txt);
+                          if (modalError) setModalError(null);
+                        }}
+                      />
 
-                      <View style={styles.twoColRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.inputLabel}>Rent (₹)</Text>
-                          <TextInput
-                            style={styles.inputField}
-                            placeholder="e.g. 9500"
-                            placeholderTextColor={Palette.textMuted}
-                            keyboardType="numeric"
-                            value={newFloorRent}
-                            onChangeText={setNewFloorRent}
-                          />
-                        </View>
-                        <View style={{ width: 12 }} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.inputLabel}>Deposit (₹)</Text>
-                          <TextInput
-                            style={styles.inputField}
-                            placeholder="e.g. 19000"
-                            placeholderTextColor={Palette.textMuted}
-                            keyboardType="numeric"
-                            value={newFloorDeposit}
-                            onChangeText={setNewFloorDeposit}
-                          />
-                        </View>
-                      </View>
+                      {(parseInt(newFloorRoomsCount.trim(), 10) || 0) > 0 && (
+                        <>
+                          {floorModalCategory !== 'place' ? (
+                            <>
+                              <Text style={styles.inputLabel}>Default Room Type</Text>
+                              <View style={styles.chipsWrap}>
+                                {roomTypes.map((type) => {
+                                  const active = newFloorDefaultType === type;
+                                  return (
+                                    <TouchableOpacity
+                                      key={type}
+                                      style={[styles.typeChip, active && styles.typeChipActive]}
+                                      onPress={() => {
+                                        const d = getDefaultsForType(type);
+                                        setNewFloorDefaultType(type);
+                                        setNewFloorRent(String(parseRupeeAmount(d.rent)));
+                                        setNewFloorDeposit(String(parseRupeeAmount(d.deposit)));
+                                      }}
+                                    >
+                                      <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
+                                        {type}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  );
+                                })}
+                              </View>
+                            </>
+                          ) : null}
+
+                          <View style={styles.twoColRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.inputLabel}>Rent (₹)</Text>
+                              <TextInput
+                                style={styles.inputField}
+                                placeholder="e.g. 9500"
+                                placeholderTextColor={Palette.textMuted}
+                                keyboardType="numeric"
+                                value={newFloorRent}
+                                onChangeText={setNewFloorRent}
+                              />
+                            </View>
+                            <View style={{ width: 12 }} />
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.inputLabel}>Deposit (₹)</Text>
+                              <TextInput
+                                style={styles.inputField}
+                                placeholder="e.g. 19000"
+                                placeholderTextColor={Palette.textMuted}
+                                keyboardType="numeric"
+                                value={newFloorDeposit}
+                                onChangeText={setNewFloorDeposit}
+                              />
+                            </View>
+                          </View>
+                        </>
+                      )}
+
+                      {(() => {
+                        const isPlace = floorModalCategory === 'place';
+                        const formatted = isPlace
+                          ? floorNameInput.trim() || 'New Place'
+                          : formatFloorLabel(floorNameInput) || 'New Floor';
+                        const parsedCount = newFloorRoomsCount.trim()
+                          ? parseInt(newFloorRoomsCount.trim(), 10)
+                          : 0;
+                        const safeCount =
+                          !Number.isNaN(parsedCount) && parsedCount > 0
+                            ? Math.min(parsedCount, 50)
+                            : 0;
+                        const previewRooms: string[] = [];
+                        if (safeCount > 0) {
+                          const tempRooms = [...rooms];
+                          for (let i = 0; i < Math.min(safeCount, 4); i++) {
+                            const num = isPlace
+                              ? getDefaultNextShopNumber(formatted, tempRooms)
+                              : getDefaultNextRoomNumber(formatted, tempRooms, floors.length);
+                            previewRooms.push(num);
+                            tempRooms.push({
+                              id: `preview-${i}`,
+                              roomNumber: num,
+                              unitCategory: isPlace ? 'shop' : 'room',
+                              floor: formatted,
+                              wing: formatted,
+                              type: newFloorDefaultType,
+                              monthlyRent: '₹9,000',
+                              depositAmount: '₹18,000',
+                              status: 'Vacant',
+                              members: [],
+                            });
+                          }
+                        }
+                        const nextSingle = isPlace
+                          ? getDefaultNextShopNumber(formatted, rooms)
+                          : getDefaultNextRoomNumber(formatted, rooms, floors.length);
+                        return (
+                          <View style={styles.floorPreviewBox}>
+                            <Feather name="info" size={Typography.iconSize.sm} color={Palette.accentText} />
+                            <Text style={styles.floorPreviewText}>
+                              {safeCount > 0
+                                ? `Will create ${safeCount} vacant ${isPlace ? 'shops' : 'units'}: ${previewRooms.join(', ')}${safeCount > 4 ? '...' : ''}`
+                                : isPlace
+                                  ? `First default shop at ${formatted}: ${nextSingle}`
+                                  : `First default unit on ${formatted}: ${nextSingle}`}
+                            </Text>
+                          </View>
+                        );
+                      })()}
                     </>
                   )}
 
-                  {(() => {
-                    const formatted = formatFloorLabel(floorNameInput) || 'New Floor';
-                    const parsedCount = newFloorRoomsCount.trim()
-                      ? parseInt(newFloorRoomsCount.trim(), 10)
-                      : 0;
-                    const safeCount =
-                      !Number.isNaN(parsedCount) && parsedCount > 0
-                        ? Math.min(parsedCount, 50)
-                        : 0;
-                    const previewRooms: string[] = [];
-                    if (safeCount > 0) {
-                      const tempRooms = [...rooms];
-                      for (let i = 0; i < Math.min(safeCount, 4); i++) {
-                        const num = getDefaultNextRoomNumber(formatted, tempRooms, floors.length);
-                        previewRooms.push(num);
-                        tempRooms.push({
-                          id: `preview-${i}`,
-                          roomNumber: num,
-                          floor: formatted,
-                          wing: formatted,
-                          type: newFloorDefaultType,
-                          monthlyRent: '₹9,000',
-                          depositAmount: '₹18,000',
-                          status: 'Vacant',
-                          members: [],
-                        });
-                      }
-                    }
-                    const nextSingle = getDefaultNextRoomNumber(formatted, rooms, floors.length);
-                    return (
-                      <View style={styles.floorPreviewBox}>
-                        <Feather name="info" size={Typography.iconSize.sm} color={Palette.accentText} />
-                        <Text style={styles.floorPreviewText}>
-                          {safeCount > 0
-                            ? `Will create ${safeCount} vacant units: ${previewRooms.join(', ')}${safeCount > 4 ? '...' : ''}`
-                            : `First default unit on ${formatted}: ${nextSingle}`}
-                        </Text>
-                      </View>
-                    );
-                  })()}
-                </>
-              )}
-
-              <TouchableOpacity
-                style={styles.saveAptBtn}
-                activeOpacity={0.85}
-                onPress={handleSaveFloor}
-              >
-                <Text style={styles.saveAptBtnText}>
-                  {editingFloorOriginal ? 'Update Floor' : 'Save Floor'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
+                  <TouchableOpacity
+                    style={styles.saveAptBtn}
+                    activeOpacity={0.85}
+                    onPress={handleSaveFloor}
+                  >
+                    <Text style={styles.saveAptBtnText}>
+                      {floorModalCategory === 'place'
+                        ? editingFloorOriginal
+                          ? 'Update Place'
+                          : 'Save Place'
+                        : editingFloorOriginal
+                          ? 'Update Floor'
+                          : 'Save Floor'}
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
             </>
           )}
         </KeyboardModalOverlay>
@@ -1401,234 +1649,261 @@ export default function SettingsView({
               </TouchableWithoutFeedback>
 
               <View style={[styles.modalContent, cardMaxHeightStyle]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingRoomId ? 'Edit Unit' : 'Add New Unit'}
-              </Text>
-              <TouchableOpacity onPress={() => setIsRoomModalVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    {editingRoomId ? 'Edit Room / Unit' : 'Add Room / Unit'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setIsRoomModalVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Floor *</Text>
-              <TouchableOpacity
-                style={styles.dropdownSelector}
-                onPress={() => {
-                  setIsRoomFloorDropdownOpen((prev) => !prev);
-                  setIsRoomTypeDropdownOpen(false);
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.dropdownSelectorText}>{newRoomFloor}</Text>
-                <Feather
-                  name={isRoomFloorDropdownOpen ? 'chevron-up' : 'chevron-down'}
-                  size={Typography.iconSize.base}
-                  color={Palette.accentText}
-                />
-              </TouchableOpacity>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              {isRoomFloorDropdownOpen && (
-                <View style={styles.dropdownMenu}>
-                  <ScrollView style={styles.dropdownScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-                    {floors.map((floorName) => {
-                      const isSelected = matchesFloorName(newRoomFloor, floorName);
-                      return (
-                        <TouchableOpacity
-                          key={floorName}
-                          style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
-                          onPress={() => handleSelectRoomFloorInModal(floorName)}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownItemText,
-                              isSelected && styles.dropdownItemTextSelected,
-                            ]}
-                          >
-                            {floorName}
-                          </Text>
-                          {isSelected && (
-                            <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          )}
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              )}
-
-              <Text style={styles.inputLabel}>Unit Number *</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder={suggestedRoomNumInModal}
-                placeholderTextColor={Palette.textMuted}
-                value={newRoomNumber}
-                onChangeText={(txt) => {
-                  setNewRoomNumber(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
-              {!editingRoomId && (
-                <Text style={styles.fieldHintText}>
-                  Default for {newRoomFloor} ({selectedFloorCountInModal} existing units): {suggestedRoomNumInModal}
-                </Text>
-              )}
-
-              <Text style={styles.inputLabel}>Wing (Optional)</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. East Wing, North Wing"
-                placeholderTextColor={Palette.textMuted}
-                value={newWingSuffix}
-                onChangeText={setNewWingSuffix}
-              />
-
-              <Text style={styles.inputLabel}>Room Type</Text>
-              <TouchableOpacity
-                style={styles.dropdownSelector}
-                onPress={() => {
-                  setIsRoomTypeDropdownOpen((prev) => !prev);
-                  setIsRoomFloorDropdownOpen(false);
-                }}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.dropdownSelectorText}>
-                  {newType || roomTypes[0] || 'Select Room Type'}
-                </Text>
-                <Feather
-                  name={isRoomTypeDropdownOpen ? 'chevron-up' : 'chevron-down'}
-                  size={Typography.iconSize.base}
-                  color={Palette.accentText}
-                />
-              </TouchableOpacity>
-
-              {isRoomTypeDropdownOpen && (
-                <View style={styles.dropdownMenu}>
-                  <ScrollView style={styles.dropdownScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-                    {roomTypes.map((type) => {
-                      const isSelected = (newType || roomTypes[0]) === type;
-                      return (
-                        <TouchableOpacity
-                          key={type}
-                          style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
-                          onPress={() => handleSelectRoomTypeInModal(type)}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownItemText,
-                              isSelected && styles.dropdownItemTextSelected,
-                            ]}
-                          >
-                            {type}
-                          </Text>
-                          {isSelected && (
-                            <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
-                          )}
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              )}
-
-              <Text style={styles.inputLabel}>Status</Text>
-              <View style={styles.statusSelectRow}>
-                {(editingRoomId
-                  ? (['Occupied', 'Rent due', 'Vacant'] as const)
-                  : (['Occupied', 'Vacant'] as const)
-                ).map((st) => (
+                  <Text style={styles.inputLabel}>Place*</Text>
                   <TouchableOpacity
-                    key={st}
-                    style={[
-                      styles.statusSelectBtn,
-                      newStatus === st && styles.statusSelectBtnActive,
-                    ]}
+                    style={styles.dropdownSelector}
                     onPress={() => {
-                      setNewStatus(st);
+                      setIsRoomFloorDropdownOpen((prev) => !prev);
+                      setIsRoomTypeDropdownOpen(false);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.dropdownSelectorText}>{newRoomFloor}</Text>
+                    <Feather
+                      name={isRoomFloorDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                      size={Typography.iconSize.base}
+                      color={Palette.accentText}
+                    />
+                  </TouchableOpacity>
+
+                  {isRoomFloorDropdownOpen && (
+                    <View style={styles.dropdownMenu}>
+                      <ScrollView style={styles.dropdownScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                        {locationOptions.map((locName) => {
+                          const isSelected = matchesFloorName(newRoomFloor, locName);
+                          const isPlaceOpt = isLocationAPlace(locName);
+                          return (
+                            <TouchableOpacity
+                              key={locName}
+                              style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
+                              onPress={() => handleSelectRoomFloorInModal(locName)}
+                            >
+                              <Text
+                                style={[
+                                  styles.dropdownItemText,
+                                  isSelected && styles.dropdownItemTextSelected,
+                                ]}
+                              >
+                                {isPlaceOpt ? `${locName} (Place)` : locName}
+                              </Text>
+                              {isSelected && (
+                                <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  )}
+
+                  <Text style={styles.inputLabel}>
+                    {isModalSelectedPlace ? 'Room number  *' : 'Unit Number *'}
+                  </Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder={suggestedRoomNumInModal}
+                    placeholderTextColor={Palette.textMuted}
+                    value={newRoomNumber}
+                    onChangeText={(txt) => {
+                      setNewRoomNumber(txt);
                       if (modalError) setModalError(null);
                     }}
+                  />
+                  {!editingRoomId && (
+                    <Text style={styles.fieldHintText}>
+                      Default for {newRoomFloor} ({selectedFloorCountInModal} existing): {suggestedRoomNumInModal}
+                    </Text>
+                  )}
+
+                  <Text style={styles.inputLabel}>
+                    {isModalSelectedPlace ? 'Landmark ' : 'Wing'}
+                  </Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder={
+                      isModalSelectedPlace
+                        ? 'e.g. Ground Front, Corner Block'
+                        : 'e.g. East Wing, North Wing'
+                    }
+                    placeholderTextColor={Palette.textMuted}
+                    value={newWingSuffix}
+                    onChangeText={setNewWingSuffix}
+                  />
+
+                  {!isModalSelectedPlace ? (
+                    <>
+                      <Text style={styles.inputLabel}>Room Type</Text>
+                      <TouchableOpacity
+                        style={styles.dropdownSelector}
+                        onPress={() => {
+                          setIsRoomTypeDropdownOpen((prev) => !prev);
+                          setIsRoomFloorDropdownOpen(false);
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={styles.dropdownSelectorText}>
+                          {newType || roomTypes[0] || 'Select Room Type'}
+                        </Text>
+                        <Feather
+                          name={isRoomTypeDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                          size={Typography.iconSize.base}
+                          color={Palette.accentText}
+                        />
+                      </TouchableOpacity>
+
+                      {isRoomTypeDropdownOpen && (
+                        <View style={styles.dropdownMenu}>
+                          <ScrollView style={styles.dropdownScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+                            {roomTypes.map((type) => {
+                              const isSelected = (newType || roomTypes[0]) === type;
+                              return (
+                                <TouchableOpacity
+                                  key={type}
+                                  style={[styles.dropdownItem, isSelected && styles.dropdownItemSelected]}
+                                  onPress={() => handleSelectRoomTypeInModal(type)}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.dropdownItemText,
+                                      isSelected && styles.dropdownItemTextSelected,
+                                    ]}
+                                  >
+                                    {type}
+                                  </Text>
+                                  {isSelected && (
+                                    <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
+                                  )}
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </ScrollView>
+                        </View>
+                      )}
+                    </>
+                  ) : null}
+
+                  <Text style={styles.inputLabel}>Status</Text>
+                  <View style={styles.statusSelectRow}>
+                    {(editingRoomId
+                      ? (['Occupied', 'Rent due', 'Vacant'] as const)
+                      : (['Occupied', 'Vacant'] as const)
+                    ).map((st) => (
+                      <TouchableOpacity
+                        key={st}
+                        style={[
+                          styles.statusSelectBtn,
+                          newStatus === st && styles.statusSelectBtnActive,
+                        ]}
+                        onPress={() => {
+                          setNewStatus(st);
+                          if (modalError) setModalError(null);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.statusSelectText,
+                            newStatus === st && styles.statusSelectTextActive,
+                          ]}
+                        >
+                          {st}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {newStatus !== 'Vacant' && (
+                    <>
+                      <Text style={styles.inputLabel}>
+                        {isModalSelectedPlace ? 'Shopkeeper / Tenant Name *' : 'Primary Resident Name *'}
+                      </Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder={isModalSelectedPlace ? 'e.g. Sai Medicals / Suresh' : 'e.g. Ramesh Kumar'}
+                        placeholderTextColor={Palette.textMuted}
+                        value={newTenant}
+                        onChangeText={(txt) => {
+                          setNewTenant(txt);
+                          if (modalError) setModalError(null);
+                        }}
+                      />
+
+                      <Text style={styles.inputLabel}>
+                        {isModalSelectedPlace ? 'Contact Phone' : 'Resident Phone'}
+                      </Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="Enter phone number"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="phone-pad"
+                        value={newTenantPhone}
+                        onChangeText={setNewTenantPhone}
+                      />
+
+                      <Text style={styles.inputLabel}>Pending Balance</Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="0"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={newPendingBalance}
+                        onChangeText={setNewPendingBalance}
+                      />
+                    </>
+                  )}
+
+                  <View style={styles.twoColRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Monthly Rent</Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="e.g. 9500"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={newRent}
+                        onChangeText={setNewRent}
+                      />
+                    </View>
+                    <View style={{ width: 12 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Security Deposit </Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="e.g. 19000"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={newDeposit}
+                        onChangeText={setNewDeposit}
+                      />
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.saveAptBtn}
+                    activeOpacity={0.85}
+                    onPress={handleSaveRoom}
                   >
-                    <Text
-                      style={[
-                        styles.statusSelectText,
-                        newStatus === st && styles.statusSelectTextActive,
-                      ]}
-                    >
-                      {st}
+                    <Text style={styles.saveAptBtnText}>
+                      {editingRoomId ? 'Update Unit' : 'Save Unit'}
                     </Text>
                   </TouchableOpacity>
-                ))}
+                </ScrollView>
               </View>
-
-              {newStatus !== 'Vacant' && (
-                <>
-                  <Text style={styles.inputLabel}>Primary Resident Name *</Text>
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="e.g. Ramesh Kumar"
-                    placeholderTextColor={Palette.textMuted}
-                    value={newTenant}
-                    onChangeText={(txt) => {
-                      setNewTenant(txt);
-                      if (modalError) setModalError(null);
-                    }}
-                  />
-
-                  <Text style={styles.inputLabel}>Resident Phone</Text>
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="Enter phone number"
-                    placeholderTextColor={Palette.textMuted}
-                    keyboardType="phone-pad"
-                    value={newTenantPhone}
-                    onChangeText={setNewTenantPhone}
-                  />
-                </>
-              )}
-
-              <View style={styles.twoColRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Monthly Rent (₹)</Text>
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="e.g. 9500"
-                    placeholderTextColor={Palette.textMuted}
-                    keyboardType="numeric"
-                    value={newRent}
-                    onChangeText={setNewRent}
-                  />
-                </View>
-                <View style={{ width: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Security Deposit (₹)</Text>
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="e.g. 19000"
-                    placeholderTextColor={Palette.textMuted}
-                    keyboardType="numeric"
-                    value={newDeposit}
-                    onChangeText={setNewDeposit}
-                  />
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={styles.saveAptBtn}
-                activeOpacity={0.85}
-                onPress={handleSaveRoom}
-              >
-                <Text style={styles.saveAptBtnText}>
-                  {editingRoomId ? 'Update Unit' : 'Save Unit'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
             </>
           )}
         </KeyboardModalOverlay>
@@ -1650,45 +1925,45 @@ export default function SettingsView({
               </TouchableWithoutFeedback>
 
               <View style={[styles.modalContent, cardMaxHeightStyle]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingReasonOriginal ? 'Edit Maintenance Reason' : 'Add Maintenance Reason'}
-              </Text>
-              <TouchableOpacity onPress={() => setIsReasonModalVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    {editingReasonOriginal ? 'Edit Maintenance Reason' : 'Add Maintenance Reason'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setIsReasonModalVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Reason / Issue Name</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. Pest Control, Window repair"
-                placeholderTextColor={Palette.textMuted}
-                value={reasonNameInput}
-                onChangeText={(txt) => {
-                  setReasonNameInput(txt);
-                  if (modalError) setModalError(null);
-                }}
-              />
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              <TouchableOpacity
-                style={styles.saveAptBtn}
-                activeOpacity={0.85}
-                onPress={handleSaveReason}
-              >
-                <Text style={styles.saveAptBtnText}>
-                  {editingReasonOriginal ? 'Update Reason' : 'Save Reason'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
+                  <Text style={styles.inputLabel}>Reason / Issue Name</Text>
+                  <TextInput
+                    style={styles.inputField}
+                    placeholder="e.g. Pest Control, Window repair"
+                    placeholderTextColor={Palette.textMuted}
+                    value={reasonNameInput}
+                    onChangeText={(txt) => {
+                      setReasonNameInput(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                  />
+
+                  <TouchableOpacity
+                    style={styles.saveAptBtn}
+                    activeOpacity={0.85}
+                    onPress={handleSaveReason}
+                  >
+                    <Text style={styles.saveAptBtnText}>
+                      {editingReasonOriginal ? 'Update Reason' : 'Save Reason'}
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
             </>
           )}
         </KeyboardModalOverlay>
@@ -1710,72 +1985,72 @@ export default function SettingsView({
               </TouchableWithoutFeedback>
 
               <View style={[styles.modalContent, cardMaxHeightStyle]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingRoomTypeOriginal ? 'Edit Room Type' : 'Add Room Type'}
-              </Text>
-              <TouchableOpacity onPress={() => setIsRoomTypeModalVisible(false)}>
-                <Feather name="x" size={20} color={Palette.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {modalError ? (
-                <View style={styles.modalErrorBanner}>
-                  <Text style={styles.modalErrorText}>{modalError}</Text>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    {editingRoomTypeOriginal ? 'Edit Room Type' : 'Add Room Type'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setIsRoomTypeModalVisible(false)}>
+                    <Feather name="x" size={20} color={Palette.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-              ) : null}
 
-              <Text style={styles.inputLabel}>Room Type Name</Text>
-              <TextInput
-                style={styles.inputField}
-                placeholder="e.g. 4 BHK, Penthouse, Duplex"
-                placeholderTextColor={Palette.textMuted}
-                value={roomTypeNameInput}
-                onChangeText={(txt) => {
-                  setRoomTypeNameInput(txt);
-                  if (modalError) setModalError(null);
-                }}
-                autoFocus
-              />
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {modalError ? (
+                    <View style={styles.modalErrorBanner}>
+                      <Text style={styles.modalErrorText}>{modalError}</Text>
+                    </View>
+                  ) : null}
 
-              <View style={styles.twoColRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Default Rent (₹)</Text>
+                  <Text style={styles.inputLabel}>Room Type Name</Text>
                   <TextInput
                     style={styles.inputField}
-                    placeholder="e.g. 9500"
+                    placeholder="e.g. 4 BHK, Penthouse, Duplex"
                     placeholderTextColor={Palette.textMuted}
-                    keyboardType="numeric"
-                    value={roomTypeDefaultRentInput}
-                    onChangeText={setRoomTypeDefaultRentInput}
+                    value={roomTypeNameInput}
+                    onChangeText={(txt) => {
+                      setRoomTypeNameInput(txt);
+                      if (modalError) setModalError(null);
+                    }}
+                    autoFocus
                   />
-                </View>
-                <View style={{ width: 12 }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.inputLabel}>Default Deposit (₹)</Text>
-                  <TextInput
-                    style={styles.inputField}
-                    placeholder="e.g. 19000"
-                    placeholderTextColor={Palette.textMuted}
-                    keyboardType="numeric"
-                    value={roomTypeDefaultDepositInput}
-                    onChangeText={setRoomTypeDefaultDepositInput}
-                  />
-                </View>
+
+                  <View style={styles.twoColRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Default Rent (₹)</Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="e.g. 9500"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={roomTypeDefaultRentInput}
+                        onChangeText={setRoomTypeDefaultRentInput}
+                      />
+                    </View>
+                    <View style={{ width: 12 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.inputLabel}>Default Deposit (₹)</Text>
+                      <TextInput
+                        style={styles.inputField}
+                        placeholder="e.g. 19000"
+                        placeholderTextColor={Palette.textMuted}
+                        keyboardType="numeric"
+                        value={roomTypeDefaultDepositInput}
+                        onChangeText={setRoomTypeDefaultDepositInput}
+                      />
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.saveAptBtn}
+                    activeOpacity={0.85}
+                    onPress={handleSaveRoomType}
+                  >
+                    <Text style={styles.saveAptBtnText}>
+                      {editingRoomTypeOriginal ? 'Update Room Type' : 'Save Room Type'}
+                    </Text>
+                  </TouchableOpacity>
+                </ScrollView>
               </View>
-
-              <TouchableOpacity
-                style={styles.saveAptBtn}
-                activeOpacity={0.85}
-                onPress={handleSaveRoomType}
-              >
-                <Text style={styles.saveAptBtnText}>
-                  {editingRoomTypeOriginal ? 'Update Room Type' : 'Save Room Type'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          </View>
             </>
           )}
         </KeyboardModalOverlay>

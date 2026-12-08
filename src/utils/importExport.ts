@@ -418,6 +418,10 @@ function normalizeCsvFurnished(raw: string): FurnishedStatus | undefined {
 function normalizeCsvBookingType(raw: string): BookingType | undefined {
   const norm = raw.trim().toLowerCase();
   if (!norm) return undefined;
+  if (norm.includes('business') || norm.includes('commercial') || norm.includes('shop')) {
+    return 'Business';
+  }
+  if (norm.includes('individual') || norm.includes('proprietor')) return 'Individual';
   if (norm.includes('bachelor') || norm.includes('single')) return 'Bachelor';
   if (norm.includes('family')) return 'Family';
   return undefined;

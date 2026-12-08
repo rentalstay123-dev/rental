@@ -28,6 +28,14 @@ export const INITIAL_ROOM_TYPES: string[] = [
   'Studio / 1 RK',
 ];
 
+export const INITIAL_SHOP_TYPES: string[] = [
+  'Retail Shop',
+  'Double Shop',
+  'Showroom',
+  'Office Space',
+  'Godown / Storage',
+];
+
 export const INITIAL_FLOORS: string[] = [
   'Floor 1',
   'Floor 2',
@@ -75,11 +83,18 @@ export const DEFAULT_ROOM_TYPE_FINANCIALS: Record<string, { rent: string; deposi
   '2 BHK': { rent: '₹0', deposit: '₹0' },
   '3 BHK': { rent: '₹0', deposit: '₹0' },
   'Studio / 1 RK': { rent: '₹0', deposit: '₹0' },
+  'Retail Shop': { rent: '₹0', deposit: '₹0' },
+  'Double Shop': { rent: '₹0', deposit: '₹0' },
+  'Showroom': { rent: '₹0', deposit: '₹0' },
+  'Office Space': { rent: '₹0', deposit: '₹0' },
+  'Godown / Storage': { rent: '₹0', deposit: '₹0' },
 };
 
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   floors: INITIAL_FLOORS,
+  places: [],
   roomTypes: INITIAL_ROOM_TYPES,
+  shopTypes: INITIAL_SHOP_TYPES,
   roomTypeDefaults: DEFAULT_ROOM_TYPE_FINANCIALS,
   maintenanceReasons: INITIAL_MAINTENANCE_REASONS,
   rentCycleDay: '1st of month',

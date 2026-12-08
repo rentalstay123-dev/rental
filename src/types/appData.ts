@@ -1,5 +1,6 @@
 export type FurnishedStatus = 'Fully Furnished' | 'Semi-Furnished' | 'Unfurnished';
-export type BookingType = 'Family' | 'Bachelor';
+export type BookingType = 'Family' | 'Bachelor' | 'Business' | 'Individual';
+export type UnitCategory = 'room' | 'shop';
 
 export interface RoomMember {
   id: string;
@@ -14,11 +15,13 @@ export interface RoomMember {
 export interface RoomItem {
   id: string;
   roomNumber: string;
+  unitCategory?: UnitCategory;
   floor?: string;
   wing: string;
   type: string;
   monthlyRent: string;
   depositAmount: string;
+  pendingBalance?: string;
   status: 'Occupied' | 'Rent due' | 'Vacant';
   joinedDate?: string;
   roomsCount?: number;
@@ -64,6 +67,8 @@ export interface ResolvedRoomRent {
   maintenanceAmount: string;
   monthlyRent: string;
   numericFullRent: number;
+  pendingBalance: string;
+  numericPendingBalance: number;
   advancePayment: string;
   dueDate: string;
   paymentCycle: string;
@@ -150,7 +155,9 @@ export interface RoomTypeDefaultFinancials {
 
 export interface WorkspaceSettings {
   floors: string[];
+  places?: string[];
   roomTypes: string[];
+  shopTypes?: string[];
   roomTypeDefaults?: Record<string, RoomTypeDefaultFinancials>;
   maintenanceReasons: string[];
   rentCycleDay: string;

@@ -23,7 +23,7 @@ import type {
   ResolvedRoomRent,
   RoomRentStatus,
 } from '../../types/appData';
-import { formatShortDate } from '../../utils/finance';
+import { formatRupeeAmount, formatShortDate, parseRupeeAmount } from '../../utils/finance';
 
 export type { RentFilter };
 
@@ -69,6 +69,12 @@ function getStatusDisplay(room: RoomRentDetail) {
     return {
       text: 'Overdue',
       color: Palette.status.overdue.text,
+    };
+  }
+  if (room.statusBadgeText === 'Old Bal') {
+    return {
+      text: 'Old Bal',
+      color: Palette.status.due.text,
     };
   }
   if (room.dueDate) {
@@ -201,6 +207,22 @@ function RoomMetaList({ room, includeTenant = false, showDividers = false }: Roo
         label: 'Rent Amount',
         value: room.monthlyRent,
       },
+      ...(room.numericPendingBalance > 0
+        ? [
+            {
+              key: 'pendingBalance',
+              label: 'Pending Balance',
+              value: room.pendingBalance,
+              valueColor: Palette.status.due.text,
+            },
+            {
+              key: 'totalDue',
+              label: 'Total Due Now',
+              value: formatRupeeAmount(room.numericFullRent),
+              valueColor: Palette.status.due.text,
+            },
+          ]
+        : []),
       {
         key: 'maintenance',
         label: 'Maintenance',
@@ -325,8 +347,12 @@ export default function RentView({
 
   const handleOpenRecordPayment = (room: RoomRentDetail) => {
     const currentNow = new Date();
+    const prefillAmountNum =
+      room.currentStatus === 'Paid'
+        ? parseRupeeAmount(room.monthlyRent)
+        : room.numericFullRent;
     setSelectedRoomId(room.id);
-    setAmountInput(room.monthlyRent.replace(/^₹\s*/, ''));
+    setAmountInput(prefillAmountNum > 0 ? String(prefillAmountNum) : room.monthlyRent.replace(/^₹\s*/, ''));
     setPaymentDateInput(formatShortDate(currentNow));
     setCalendarYear(currentNow.getFullYear());
     setCalendarMonth(currentNow.getMonth());
@@ -381,6 +407,13 @@ export default function RentView({
 
     const isAlreadyPaidThisMonth = selectedRoom.currentStatus === 'Paid';
     const fullRentNum = selectedRoom.numericFullRent;
+    const oldBalanceNum = selectedRoom.numericPendingBalance ?? 0;
+    const oldBalanceAppliedNum = isAlreadyPaidThisMonth ? 0 : Math.min(paidNum, oldBalanceNum);
+    const remainingPendingBalanceNum = Math.max(0, oldBalanceNum - oldBalanceAppliedNum);
+    const currentDueExclOld = Math.max(0, fullRentNum - oldBalanceNum);
+    const currentRentAppliedNum = isAlreadyPaidThisMonth
+      ? 0
+      : Math.min(Math.max(0, paidNum - oldBalanceAppliedNum), currentDueExclOld);
     const rentAppliedNum = isAlreadyPaidThisMonth ? 0 : Math.min(paidNum, fullRentNum);
     const excessAdvanceNum = isAlreadyPaidThisMonth
       ? paidNum
@@ -392,9 +425,11 @@ export default function RentView({
     const updatedAdvanceNum = existingAdvanceNum + excessAdvanceNum;
     const updatedAdvanceFormatted = `₹${updatedAdvanceNum.toLocaleString('en-IN')}`;
 
+    const monthlyRentNum = parseRupeeAmount(selectedRoom.monthlyRent);
     const nextDueInfo = getNextDueDateInfo(selectedRoom.dueDate);
     const shouldAdvanceMonth =
-      (isAlreadyPaidThisMonth && paidNum >= fullRentNum) || excessAdvanceNum >= fullRentNum;
+      (isAlreadyPaidThisMonth && monthlyRentNum > 0 && paidNum >= monthlyRentNum) ||
+      (monthlyRentNum > 0 && excessAdvanceNum >= monthlyRentNum);
     const updatedDueDate = shouldAdvanceMonth ? nextDueInfo.nextDueDate : selectedRoom.dueDate;
 
     const newRecords: PaymentRecord[] = [];
@@ -410,25 +445,42 @@ export default function RentView({
       });
     }
 
-    if (rentAppliedNum > 0) {
+    if (currentRentAppliedNum > 0) {
       const rentBaseTitle =
-        paidNum < fullRentNum ? 'Partial Rent Payment' : 'Rent Payment';
+        currentRentAppliedNum < currentDueExclOld ? 'Partial Rent Payment' : 'Rent Payment';
       newRecords.push({
         id: getNextPaymentId(),
         title: refNote ? `${rentBaseTitle} · ${refNote}` : rentBaseTitle,
-        amount: formattedRentApplied,
+        amount: `₹${currentRentAppliedNum.toLocaleString('en-IN')}`,
         date: cleanDate,
         status: 'Paid',
         method: paymentMode,
       });
     }
 
-    const isThisMonthSettled = isAlreadyPaidThisMonth || paidNum >= fullRentNum;
+    if (oldBalanceAppliedNum > 0) {
+      const oldBalTitle =
+        remainingPendingBalanceNum > 0
+          ? 'Partial Pending Balance Payment'
+          : 'Pending Balance Payment';
+      newRecords.push({
+        id: getNextPaymentId(),
+        title: refNote ? `${oldBalTitle} · ${refNote}` : oldBalTitle,
+        amount: `₹${oldBalanceAppliedNum.toLocaleString('en-IN')}`,
+        date: cleanDate,
+        status: 'Paid',
+        method: paymentMode,
+      });
+    }
+
+    const isThisMonthSettled =
+      (isAlreadyPaidThisMonth || paidNum >= fullRentNum) && remainingPendingBalanceNum === 0;
     void recordRentPayment({
       room: selectedRoom,
       paidNum,
       rentAppliedNum,
       excessAdvanceNum,
+      remainingPendingBalanceNum,
       updatedAdvanceFormatted,
       updatedDueDate,
       isThisMonthSettled,
@@ -911,7 +963,7 @@ export default function RentView({
                 {/* Reference Field */}
                 <View style={styles.formGroup}>
                   <Text style={styles.fieldLabel}>
-                    Reference <Text style={styles.optionalTag}>(Optional)</Text>
+                    Reference 
                   </Text>
                   <View style={styles.inputBox}>
                     <TextInput
@@ -1248,7 +1300,11 @@ export default function RentView({
 
                     {/* Rent Amount & Status */}
                     <View style={styles.roomCardRight}>
-                      <Text style={styles.roomCardAmount}>{room.monthlyRent}</Text>
+                      <Text style={styles.roomCardAmount}>
+                        {room.currentStatus !== 'Paid' && room.numericPendingBalance > 0
+                          ? formatRupeeAmount(room.numericFullRent)
+                          : room.monthlyRent}
+                      </Text>
                       <Text style={[styles.roomCardStatusText, { color: statusInfo.color }]}>
                         {statusInfo.text}
                       </Text>
