@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   createInitialNotifications,
   createInitialRentMeta,
@@ -16,6 +17,8 @@ import {
   deleteStaffMember,
   deleteTransaction,
   ensureUserWorkspaceInitialized,
+  fetchRemoteOwnerWorkspace,
+  OwnerWorkspaceRow,
   recordPaymentBatch,
   saveOwnerProfile,
   saveRoomsFullList,
@@ -177,7 +180,6 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const roomsRef = useRef(rooms);
   const rentMetaRef = useRef(rentMetaByRoomId);
   const notificationsRef = useRef(notifications);
-  const hasReconciledOrphansRef = useRef(false);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -202,6 +204,24 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     },
     [uid]
   );
+
+  const applyRemoteWorkspaceRow = useCallback((row: OwnerWorkspaceRow) => {
+    settingsRef.current = row.settings;
+    setProfile(row.profile);
+    setSettings(row.settings);
+    const sortedRooms = [...(row.rooms || [])].sort(sortRoomsByNumber);
+    roomsRef.current = sortedRooms;
+    setRooms(sortedRooms);
+    setRentMetaByRoomId(row.rent_records || {});
+    setDepositOverrides(row.deposits || {});
+    setTransactions(
+      (row.transactions || []).slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    );
+    setNotifications(
+      (row.notifications || []).slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    );
+    setStaff((row.staff || []).slice().sort((a, b) => a.name.localeCompare(b.name)));
+  }, []);
 
   const bootstrapAndSubscribe = useCallback(() => {
     if (uid.startsWith('local-')) {
@@ -241,34 +261,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
           },
           onRooms: (nextRooms) => {
             const sortedRooms = [...nextRooms].sort(sortRoomsByNumber);
-            if (!hasReconciledOrphansRef.current) {
-              hasReconciledOrphansRef.current = true;
-              const configuredLocations = new Set(
-                [...(settingsRef.current.floors ?? []), ...(settingsRef.current.places ?? [])]
-                  .map((loc) => loc.trim().toLowerCase())
-                  .filter(Boolean)
-              );
-              const staleVacantOrphans = sortedRooms.filter((r) => {
-                if (r.status !== 'Vacant' || r.members.length > 0) return false;
-                const rawLoc = (r.floor || r.wing.split('·')[0] || '').trim().toLowerCase();
-                if (!rawLoc) return false;
-                return !configuredLocations.has(rawLoc);
-              });
-              if (staleVacantOrphans.length > 0) {
-                const orphanIds = new Set(staleVacantOrphans.map((r) => r.id));
-                const cleanedRooms = sortedRooms.filter((r) => !orphanIds.has(r.id));
-                roomsRef.current = cleanedRooms;
-                setRooms(cleanedRooms);
-                void persistSafe(() =>
-                  deleteRoomsAndRelated(
-                    uid,
-                    staleVacantOrphans.map((r) => r.id),
-                    staleVacantOrphans.map((r) => r.roomNumber)
-                  )
-                );
-                return;
-              }
-            }
+            roomsRef.current = sortedRooms;
             setRooms(sortedRooms);
           },
           onRentMeta: (nextRentMeta) => {
@@ -297,7 +290,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       active = false;
       unsub?.();
     };
-  }, [uid, userEmail, userName, persistSafe]);
+  }, [uid, userEmail, userName]);
 
   useEffect(() => {
     return bootstrapAndSubscribe();
@@ -309,15 +302,35 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       return;
     }
     try {
-      await ensureUserWorkspaceInitialized(uid, {
+      const remote = await fetchRemoteOwnerWorkspace(uid, {
         email: userEmail,
         fullName: userName,
       });
+      if (remote) {
+        applyRemoteWorkspaceRow(remote);
+      } else {
+        await ensureUserWorkspaceInitialized(uid, {
+          email: userEmail,
+          fullName: userName,
+        });
+      }
       setSyncError(null);
     } catch (err) {
       setSyncError(getFriendlySyncError(err));
     }
-  }, [uid, userEmail, userName]);
+  }, [uid, userEmail, userName, applyRemoteWorkspaceRow]);
+
+  useEffect(() => {
+    if (uid.startsWith('local-')) return;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void refreshWorkspace();
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [uid, refreshWorkspace]);
 
   const dismissSyncError = useCallback(() => {
     setSyncError(null);

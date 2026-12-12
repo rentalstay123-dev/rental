@@ -430,3 +430,183 @@ export function computeDashboardMetrics(
     pendingRoomsCount: pendingItems.length,
   };
 }
+
+export interface PeriodicLedgerRow {
+  id: string;
+  category: string;
+  type: 'Income' | 'Expense';
+  dateIso: string;
+  dateDisplay: string;
+  amount: number;
+  amountFormatted: string;
+  reason: string;
+  createdBy: string;
+  timestamp: number;
+}
+
+/** Resolves a transaction's canonical local YYYY-MM-DD date and local-noon timestamp (immune to UTC midnight shifts). */
+export function parseTransactionDateParts(
+  tx: Pick<TransactionItem, 'dateIso' | 'date' | 'createdAt'>,
+  fallback: Date = new Date()
+): { dateIso: string; timestamp: number } {
+  const rawIso = (tx.dateIso || '').trim();
+  const isoMatch = rawIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    const d = parseInt(isoMatch[3], 10);
+    const createdAtTs = typeof tx.createdAt === 'number' && tx.createdAt > 0 ? tx.createdAt : 0;
+    const noonTs = new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+    return {
+      dateIso: rawIso,
+      timestamp: createdAtTs > 0 && toIsoDate(new Date(createdAtTs)) === rawIso ? createdAtTs : noonTs,
+    };
+  }
+
+  if (tx.date) {
+    const parsedFromShort = parseShortDateToIso(tx.date, fallback);
+    const shortMatch = parsedFromShort.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (shortMatch) {
+      const y = parseInt(shortMatch[1], 10);
+      const m = parseInt(shortMatch[2], 10);
+      const d = parseInt(shortMatch[3], 10);
+      return {
+        dateIso: parsedFromShort,
+        timestamp: new Date(y, m - 1, d, 12, 0, 0, 0).getTime(),
+      };
+    }
+  }
+
+  const ts = typeof tx.createdAt === 'number' && tx.createdAt > 0 ? tx.createdAt : fallback.getTime();
+  return {
+    dateIso: toIsoDate(new Date(ts)),
+    timestamp: ts,
+  };
+}
+
+function classifyPeriodicCategory(tx: TransactionItem): string {
+  const title = (tx.title || '').trim();
+  const lower = title.toLowerCase();
+  if (lower.includes('room rent') || lower === 'rent' || lower.includes('rent payment')) {
+    return 'Room Rent';
+  }
+  if (lower.includes('deposit')) {
+    return 'Security Deposit';
+  }
+  if (lower.includes('staff') || lower.includes('salar')) {
+    return 'Staff Salaries';
+  }
+  if (lower.includes('utilit') || lower.includes('power') || lower.includes('water') || lower.includes('electric')) {
+    return 'Utilities';
+  }
+  if (lower.includes('repair') || lower.includes('maint')) {
+    return 'Maintenance';
+  }
+  return title || (tx.kind === 'income' ? 'Room Rent' : 'Maintenance');
+}
+
+function formatPeriodicDateLabel(dateIso: string): string {
+  const match = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateIso;
+  const year = parseInt(match[1], 10);
+  const monthIdx = parseInt(match[2], 10) - 1;
+  const day = match[3];
+  const monthName = MONTHS_SHORT[monthIdx] || match[2];
+  return `${day} ${monthName} ${year}`;
+}
+
+/**
+ * Builds canonical Periodic Details ledger rows strictly from recorded transactions
+ * so added/deleted rent entries match Accounts, Reports, and Dashboard 1-to-1.
+ */
+export function buildPeriodicLedgerRows(
+  transactions: TransactionItem[],
+  createdByLabel = 'Main Admin'
+): PeriodicLedgerRow[] {
+  const rows: PeriodicLedgerRow[] = [];
+
+  for (const tx of transactions) {
+    const amount = Number.isFinite(tx.numericAmount)
+      ? Math.max(0, tx.numericAmount)
+      : parseRupeeAmount(tx.amount || '0');
+    if (amount <= 0) continue;
+
+    const isIncome = tx.kind === 'income';
+    const { dateIso, timestamp } = parseTransactionDateParts(tx);
+    const category = classifyPeriodicCategory(tx);
+    const dateShort = formatPeriodicDateLabel(dateIso);
+    const dateDisplay = tx.subtitle ? `${tx.subtitle} · ${dateShort}` : dateShort;
+
+    rows.push({
+      id: `tx-${tx.id}`,
+      category,
+      type: isIncome ? 'Income' : 'Expense',
+      dateIso,
+      dateDisplay,
+      amount,
+      amountFormatted: `${isIncome ? '+' : '-'} ${formatRupeeAmount(amount)}`,
+      reason: tx.title || tx.subtitle || (isIncome ? 'Rent Payment' : 'Property Expense'),
+      createdBy: createdByLabel,
+      timestamp,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.dateIso !== b.dateIso) return b.dateIso.localeCompare(a.dateIso);
+    return b.timestamp - a.timestamp;
+  });
+
+  return rows;
+}
+
+export interface PeriodicFilterSummary {
+  rows: PeriodicLedgerRow[];
+  totalInflow: number;
+  totalOutflow: number;
+  netBalance: number;
+}
+
+/** Filters periodic ledger rows using timezone-safe YYYY-MM-DD bounds and computes totals. */
+export function filterAndSummarizePeriodicRows(
+  rows: PeriodicLedgerRow[],
+  options: {
+    fromIso: string;
+    toIso: string;
+    typeFilter?: 'All' | 'Income' | 'Expense';
+    searchQuery?: string;
+  }
+): PeriodicFilterSummary {
+  const { fromIso, toIso, typeFilter = 'All', searchQuery = '' } = options;
+  const q = searchQuery.trim().toLowerCase();
+
+  const filtered: PeriodicLedgerRow[] = [];
+  let totalInflow = 0;
+  let totalOutflow = 0;
+
+  for (const row of rows) {
+    if (row.dateIso < fromIso || row.dateIso > toIso) continue;
+    if (typeFilter !== 'All' && row.type !== typeFilter) continue;
+    if (q) {
+      const matchCat = row.category.toLowerCase().includes(q);
+      const matchDate = row.dateDisplay.toLowerCase().includes(q);
+      const matchReason = row.reason.toLowerCase().includes(q);
+      const matchCreated = row.createdBy.toLowerCase().includes(q);
+      const matchAmount = String(row.amount).includes(q);
+      if (!matchCat && !matchDate && !matchReason && !matchCreated && !matchAmount) continue;
+    }
+
+    filtered.push(row);
+    if (row.type === 'Income') {
+      totalInflow += row.amount;
+    } else {
+      totalOutflow += row.amount;
+    }
+  }
+
+  return {
+    rows: filtered,
+    totalInflow,
+    totalOutflow,
+    netBalance: totalInflow - totalOutflow,
+  };
+}

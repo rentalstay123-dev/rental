@@ -16,7 +16,13 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Radius, Typography } from '../constants/theme';
 import { useAppData } from '../context/AppDataContext';
-import { formatRupeeAmount, MONTHS_SHORT, parseRupeeAmount } from '../utils/finance';
+import {
+  buildPeriodicLedgerRows,
+  filterAndSummarizePeriodicRows,
+  formatRupeeAmount,
+  PeriodicLedgerRow,
+  toIsoDate,
+} from '../utils/finance';
 import { ReportsPageSkeleton, useShimmerGate } from './ShimmerLoader';
 
 export interface PeriodicDetailsModalProps {
@@ -24,17 +30,7 @@ export interface PeriodicDetailsModalProps {
   onClose: () => void;
 }
 
-export interface PeriodicSpreadsheetRow {
-  id: string;
-  category: string;
-  type: 'Income' | 'Expense';
-  dateDisplay: string;
-  amount: number;
-  amountFormatted: string;
-  reason: string;
-  createdBy: string;
-  timestamp: number;
-}
+export type PeriodicSpreadsheetRow = PeriodicLedgerRow;
 
 type PeriodPreset = 'This Month' | 'Last Month' | 'Last 30 Days' | 'This Year' | 'All' | null;
 
@@ -77,11 +73,50 @@ function buildCalendarWeeks(year: number, monthIndex: number): (number | null)[]
   return weeks;
 }
 
-function formatMMDDYYYY(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  return `${mm}/${dd}/${yyyy}`;
+function getPresetDateRange(
+  preset: Exclude<PeriodPreset, null>,
+  today: Date = new Date()
+): { from: Date; to: Date; calYear: number; calMonth: number } {
+  if (preset === 'This Month') {
+    return {
+      from: new Date(today.getFullYear(), today.getMonth(), 1, 0, 0, 0, 0),
+      to: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999),
+      calYear: today.getFullYear(),
+      calMonth: today.getMonth(),
+    };
+  }
+  if (preset === 'Last Month') {
+    const lastMonthIdx = (today.getMonth() + 11) % 12;
+    const lastMonthYear = today.getMonth() === 0 ? today.getFullYear() - 1 : today.getFullYear();
+    return {
+      from: new Date(today.getFullYear(), today.getMonth() - 1, 1, 0, 0, 0, 0),
+      to: new Date(today.getFullYear(), today.getMonth(), 0, 23, 59, 59, 999),
+      calYear: lastMonthYear,
+      calMonth: lastMonthIdx,
+    };
+  }
+  if (preset === 'Last 30 Days') {
+    return {
+      from: new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29, 0, 0, 0, 0),
+      to: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999),
+      calYear: today.getFullYear(),
+      calMonth: today.getMonth(),
+    };
+  }
+  if (preset === 'This Year') {
+    return {
+      from: new Date(today.getFullYear(), 0, 1, 0, 0, 0, 0),
+      to: new Date(today.getFullYear(), 11, 31, 23, 59, 59, 999),
+      calYear: today.getFullYear(),
+      calMonth: today.getMonth(),
+    };
+  }
+  return {
+    from: new Date(2020, 0, 1, 0, 0, 0, 0),
+    to: new Date(today.getFullYear() + 1, 11, 31, 23, 59, 59, 999),
+    calYear: today.getFullYear(),
+    calMonth: today.getMonth(),
+  };
 }
 
 function formatDateDisplay(d: Date): string {
@@ -90,21 +125,18 @@ function formatDateDisplay(d: Date): string {
 
 export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetailsModalProps) {
   const insets = useSafeAreaInsets();
-  const { transactions, rentList, staff, profile, notifications, refreshWorkspace } = useAppData();
+  const { transactions, profile, notifications, refreshWorkspace } = useAppData();
   const unreadCount = notifications ? notifications.filter((n) => !n.isRead).length : 0;
-
-  const now = useMemo(() => new Date(), []);
-  const nowMs = useMemo(() => now.getTime(), [now]);
 
   // Date Filters
   const [activePreset, setActivePreset] = useState<PeriodPreset>('This Month');
-  const [fromDate, setFromDate] = useState<Date>(() => new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0));
-  const [toDate, setToDate] = useState<Date>(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999));
+  const [fromDate, setFromDate] = useState<Date>(() => getPresetDateRange('This Month').from);
+  const [toDate, setToDate] = useState<Date>(() => getPresetDateRange('This Month').to);
 
   // Calendar Dropdown State
   const [activeDateField, setActiveDateField] = useState<'from' | 'to'>('from');
-  const [calendarYear, setCalendarYear] = useState<number>(now.getFullYear());
-  const [calendarMonth, setCalendarMonth] = useState<number>(now.getMonth());
+  const [calendarYear, setCalendarYear] = useState<number>(() => new Date().getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState<number>(() => new Date().getMonth());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -118,6 +150,13 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    if (activePreset) {
+      const range = getPresetDateRange(activePreset, new Date());
+      setFromDate(range.from);
+      setToDate(range.to);
+      setCalendarYear(range.calYear);
+      setCalendarMonth(range.calMonth);
+    }
     try {
       await refreshWorkspace();
     } catch {
@@ -131,45 +170,12 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
   const handleSelectPreset = (preset: 'This Month' | 'Last Month' | 'Last 30 Days' | 'This Year' | 'All') => {
     setActivePreset(preset);
     setIsCalendarOpen(false);
-    const today = new Date();
-
-    if (preset === 'This Month') {
-      const start = new Date(today.getFullYear(), today.getMonth(), 1, 0, 0, 0, 0);
-      const end = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
-      setFromDate(start);
-      setToDate(end);
-      setCalendarYear(today.getFullYear());
-      setCalendarMonth(today.getMonth());
-    } else if (preset === 'Last Month') {
-      const start = new Date(today.getFullYear(), today.getMonth() - 1, 1, 0, 0, 0, 0);
-      const end = new Date(today.getFullYear(), today.getMonth(), 0, 23, 59, 59, 999);
-      setFromDate(start);
-      setToDate(end);
-      const lastMonthIdx = (today.getMonth() + 11) % 12;
-      const lastMonthYear = today.getMonth() === 0 ? today.getFullYear() - 1 : today.getFullYear();
-      setCalendarYear(lastMonthYear);
-      setCalendarMonth(lastMonthIdx);
-    } else if (preset === 'Last 30 Days') {
-      const start = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
-      setFromDate(start);
-      setToDate(end);
-      setCalendarYear(today.getFullYear());
-      setCalendarMonth(today.getMonth());
-    } else if (preset === 'This Year') {
-      const start = new Date(today.getFullYear(), 0, 1, 0, 0, 0, 0);
-      const end = new Date(today.getFullYear(), 11, 31, 23, 59, 59, 999);
-      setFromDate(start);
-      setToDate(end);
-      setCalendarYear(today.getFullYear());
-      setCalendarMonth(today.getMonth());
-    } else if (preset === 'All') {
-      const start = new Date(2020, 0, 1, 0, 0, 0, 0);
-      const end = new Date(today.getFullYear() + 1, 11, 31, 23, 59, 59, 999);
-      setFromDate(start);
-      setToDate(end);
-    }
+    const range = getPresetDateRange(preset, new Date());
+    setFromDate(range.from);
+    setToDate(range.to);
+    setCalendarYear(range.calYear);
+    setCalendarMonth(range.calMonth);
+    setVisibleCount(25);
   };
 
   const handleSelectToday = () => {
@@ -216,136 +222,27 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
     }
   };
 
-  // Build Comprehensive Rental Spreadsheet Rows
-  const allRows = useMemo<PeriodicSpreadsheetRow[]>(() => {
-    const rows: PeriodicSpreadsheetRow[] = [];
+  // Build Comprehensive Rental Spreadsheet Rows directly from canonical transactions
+  const allRows = useMemo<PeriodicLedgerRow[]>(() => {
     const createdByLabel = profile?.fullName ? profile.fullName.trim() : 'Main Admin';
+    return buildPeriodicLedgerRows(transactions, createdByLabel);
+  }, [transactions, profile]);
 
-    // 1. Map Transactions
-    transactions.forEach((tx) => {
-      const isIncome = tx.kind === 'income';
-      const parsedDate = new Date(tx.dateIso || tx.createdAt);
-      const timestamp = !Number.isNaN(parsedDate.getTime()) ? parsedDate.getTime() : tx.createdAt || nowMs;
-      const dateFormatted = formatMMDDYYYY(new Date(timestamp));
-
-      let category = tx.title || (isIncome ? 'Room Rent' : 'Maintenance');
-      if (category.toLowerCase().includes('room rent')) category = 'Room Rent';
-      else if (category.toLowerCase().includes('deposit')) category = 'Security Deposit';
-      else if (category.toLowerCase().includes('staff') || category.toLowerCase().includes('salaries')) category = 'Staff Salaries';
-      else if (category.toLowerCase().includes('utilit') || category.toLowerCase().includes('power') || category.toLowerCase().includes('water')) category = 'Utilities';
-      else if (category.toLowerCase().includes('repair') || category.toLowerCase().includes('maint')) category = 'Maintenance';
-
-      const dateDetail = tx.subtitle ? `${tx.subtitle} · ${dateFormatted}` : dateFormatted;
-
-      rows.push({
-        id: `tx-${tx.id}`,
-        category,
-        type: isIncome ? 'Income' : 'Expense',
-        dateDisplay: dateDetail,
-        amount: tx.numericAmount,
-        amountFormatted: isIncome ? `+ ₹ ${tx.numericAmount.toLocaleString('en-IN')}` : `- ₹ ${tx.numericAmount.toLocaleString('en-IN')}`,
-        reason: tx.subtitle || (isIncome ? 'Rent Payment' : 'Property Expense'),
-        createdBy: createdByLabel,
-        timestamp,
-      });
-    });
-
-    // 2. Map Granular Rent Collections from rentList history
-    rentList.forEach((room) => {
-      if (room.history && room.history.length > 0) {
-        room.history.forEach((h, hIdx) => {
-          const num = parseRupeeAmount(h.amount);
-          if (num > 0) {
-            // Check if already represented
-            const dateMatch = h.date.match(/(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})/);
-            let ts = nowMs;
-            if (dateMatch) {
-              const d = parseInt(dateMatch[1], 10);
-              const mIdx = MONTHS_SHORT.findIndex((m) => m.toLowerCase() === dateMatch[2].toLowerCase());
-              const y = parseInt(dateMatch[3], 10);
-              if (mIdx !== -1) ts = new Date(y, mIdx, d).getTime();
-            } else {
-              ts = nowMs - (hIdx + 1) * 30 * 24 * 60 * 60 * 1000;
-            }
-
-            rows.push({
-              id: `rent-${room.id}-${h.id}`,
-              category: 'Room Rent',
-              type: 'Income',
-              dateDisplay: `${room.roomNumber} · ${room.tenantName} · ${formatMMDDYYYY(new Date(ts))}`,
-              amount: num,
-              amountFormatted: `+ ₹ ${num.toLocaleString('en-IN')}`,
-              reason: h.title || `${room.roomNumber} Rent`,
-              createdBy: createdByLabel,
-              timestamp: ts,
-            });
-          }
-        });
-      }
-    });
-
-    // 3. Map Staff Salaries if present
-    if (staff && staff.length > 0) {
-      staff.forEach((s) => {
-        if (s.numericSalary > 0) {
-          const ts = new Date(now.getFullYear(), now.getMonth(), 13).getTime();
-          rows.push({
-            id: `staff-${s.id}`,
-            category: 'Staff Salaries',
-            type: 'Expense',
-            dateDisplay: `${s.name} (${s.role}) · ${formatMMDDYYYY(new Date(ts))}`,
-            amount: s.numericSalary,
-            amountFormatted: `- ₹ ${s.numericSalary.toLocaleString('en-IN')}`,
-            reason: `${s.role} Monthly Salary`,
-            createdBy: createdByLabel,
-            timestamp: ts,
-          });
-        }
-      });
-    }
-
-    // Sort descending by timestamp
-    rows.sort((a, b) => b.timestamp - a.timestamp);
-    return rows;
-  }, [transactions, rentList, staff, profile, now, nowMs]);
-
-  // Filter Rows by Date Range, Type, and Search Query
-  const filteredRows = useMemo(() => {
-    const fromTs = fromDate.getTime();
-    const toTs = toDate.getTime();
-    const q = searchQuery.trim().toLowerCase();
-
-    return allRows.filter((row) => {
-      // Date range check
-      if (row.timestamp < fromTs || row.timestamp > toTs) return false;
-
-      // Type check
-      if (typeFilter !== 'All' && row.type !== typeFilter) return false;
-
-      // Search query check
-      if (q) {
-        const matchCat = row.category.toLowerCase().includes(q);
-        const matchDate = row.dateDisplay.toLowerCase().includes(q);
-        const matchReason = row.reason.toLowerCase().includes(q);
-        const matchCreated = row.createdBy.toLowerCase().includes(q);
-        const matchAmount = String(row.amount).includes(q);
-        if (!matchCat && !matchDate && !matchReason && !matchCreated && !matchAmount) return false;
-      }
-
-      return true;
-    });
-  }, [allRows, fromDate, toDate, typeFilter, searchQuery]);
-
-  // Financial Summary for Filtered Rows
-  const totalInflow = useMemo(
-    () => filteredRows.filter((r) => r.type === 'Income').reduce((sum, r) => sum + r.amount, 0),
-    [filteredRows]
+  const {
+    rows: filteredRows,
+    totalInflow,
+    totalOutflow,
+    netBalance,
+  } = useMemo(
+    () =>
+      filterAndSummarizePeriodicRows(allRows, {
+        fromIso: toIsoDate(fromDate),
+        toIso: toIsoDate(toDate),
+        typeFilter,
+        searchQuery,
+      }),
+    [allRows, fromDate, toDate, typeFilter, searchQuery]
   );
-  const totalOutflow = useMemo(
-    () => filteredRows.filter((r) => r.type === 'Expense').reduce((sum, r) => sum + r.amount, 0),
-    [filteredRows]
-  );
-  const netBalance = totalInflow - totalOutflow;
 
   // Pagination for Spreadsheet
   const paginatedRows = useMemo(() => {
@@ -570,7 +467,8 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
                           toDate.getDate()
                         ).getTime();
 
-                        const todayTs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                        const todayNow = new Date();
+                        const todayTs = new Date(todayNow.getFullYear(), todayNow.getMonth(), todayNow.getDate()).getTime();
                         const isToday = cellTime === todayTs;
 
                         const isFrom = cellTime === fromTime;

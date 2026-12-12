@@ -76,6 +76,19 @@ export function sanitizeDocId(raw: string): string {
 
 const ownerMemoryCache = new Map<string, OwnerWorkspaceRow>();
 const customerMemoryCache = new Map<string, CustomerWorkspaceData>();
+const ownerMutationQueues = new Map<string, Promise<void>>();
+
+function enqueueOwnerMutation(uid: string, task: () => Promise<void>): Promise<void> {
+  const previous = ownerMutationQueues.get(uid) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  const settled = next.finally(() => {
+    if (ownerMutationQueues.get(uid) === settled) {
+      ownerMutationQueues.delete(uid);
+    }
+  });
+  ownerMutationQueues.set(uid, settled);
+  return next;
+}
 
 const CURRENT_CACHE_VERSION = 'v7_clean';
 
@@ -87,97 +100,55 @@ function getCustomerStorageKey(uid: string): string {
   return `@luvora_cws_${CURRENT_CACHE_VERSION}_${uid}`;
 }
 
+function normalizeOwnerRow(
+  row: OwnerWorkspaceRow,
+  hints?: { email?: string; fullName?: string; propertyName?: string }
+): OwnerWorkspaceRow {
+  return {
+    ...row,
+    profile: {
+      ...DEFAULT_OWNER_PROFILE,
+      ...(hints?.email ? { email: hints.email } : {}),
+      ...(hints?.fullName ? { fullName: hints.fullName, accountHolder: hints.fullName } : {}),
+      ...(hints?.propertyName ? { propertyName: hints.propertyName } : {}),
+      ...(row.profile || {}),
+    },
+    settings: {
+      ...DEFAULT_WORKSPACE_SETTINGS,
+      ...(row.settings || {}),
+      places: Array.isArray(row.settings?.places) ? row.settings.places : [],
+      floors: Array.isArray(row.settings?.floors) ? row.settings.floors : DEFAULT_WORKSPACE_SETTINGS.floors,
+      roomTypes: Array.isArray(row.settings?.roomTypes)
+        ? row.settings.roomTypes
+        : DEFAULT_WORKSPACE_SETTINGS.roomTypes,
+    },
+    rooms: Array.isArray(row.rooms) ? row.rooms : [],
+    rent_records: row.rent_records || {},
+    deposits: row.deposits || {},
+    transactions: Array.isArray(row.transactions) ? row.transactions : [],
+    notifications: Array.isArray(row.notifications) ? row.notifications : [],
+    staff: Array.isArray(row.staff) ? row.staff : [],
+    initialized: true,
+    updated_at: row.updated_at || new Date().toISOString(),
+  };
+}
+
 export function isDirtyMockOwnerRow(row: OwnerWorkspaceRow | null | undefined): boolean {
   if (!row) return false;
-  const fullName = (row.profile?.fullName || '').toLowerCase();
   const email = (row.profile?.email || '').toLowerCase();
-  const propertyName = (row.profile?.propertyName || '').toLowerCase();
-
-  if (fullName.includes('rajesh') || fullName.includes('sharma')) return true;
-  if (email.includes('owner@luvora.com')) return true;
-  if (propertyName.includes('sunrise')) return true;
-
-  if (Array.isArray(row.rooms)) {
-    if (row.rooms.length === 11) return true;
-    const hasMockRoom = row.rooms.some((r) => {
-      const roomAny = r as unknown as { tenant?: { name?: string }; members?: { name?: string }[] };
-      const tname = (roomAny.tenant?.name || '').toLowerCase();
-      const memberNames = (roomAny.members || []).map((m) => (m.name || '').toLowerCase()).join(' ');
-      return (
-        tname.includes('priya') ||
-        tname.includes('arjun') ||
-        tname.includes('rahul') ||
-        tname.includes('anil') ||
-        tname.includes('kavita') ||
-        memberNames.includes('priya') ||
-        memberNames.includes('arjun') ||
-        memberNames.includes('rahul') ||
-        memberNames.includes('anil') ||
-        memberNames.includes('kavita') ||
-        memberNames.includes('ramesh') ||
-        memberNames.includes('lakshmi') ||
-        memberNames.includes('suresh') ||
-        r.id === '1' ||
-        r.id === '2' ||
-        r.id === '3' ||
-        r.id === 'r1' ||
-        r.id === 'r2'
-      );
-    });
-    if (hasMockRoom) return true;
-  }
-
-  if (Array.isArray(row.transactions) && row.transactions.length > 0) {
-    const hasMockTx = row.transactions.some(
-      (t) =>
-        t.title?.includes('Priya') ||
-        t.title?.includes('Arjun') ||
-        t.numericAmount === 58000 ||
-        t.numericAmount === 69500 ||
-        t.numericAmount === 11500 ||
-        t.numericAmount === 25000
-    );
-    if (hasMockTx) return true;
-  }
-
-  return false;
+  return email === 'owner@luvora.com';
 }
 
 export function isDirtyMockCustomerData(data: CustomerWorkspaceData | null | undefined): boolean {
   if (!data) return false;
-  const name = (data.profile?.fullName || '').toLowerCase();
-  if (
-    name.includes('priya') ||
-    name.includes('arjun') ||
-    name.includes('rahul') ||
-    name.includes('anil') ||
-    name.includes('rajesh')
-  ) {
-    return true;
-  }
-  const roomAny = data.room as unknown as { tenant?: { name?: string } } | undefined;
-  if (roomAny?.tenant?.name?.toLowerCase().includes('priya')) return true;
-  return false;
+  const email = (data.profile?.email || '').toLowerCase();
+  return email === 'customer@luvora.com';
 }
 
 export async function purgeLegacyMockStorage(): Promise<void> {
   try {
     const keys = await AsyncStorage.getAllKeys();
     const toRemove: string[] = [];
-
-    const mockPatterns = [
-      'rajesh',
-      'priya',
-      'arjun',
-      'anil rao',
-      'kavita rao',
-      'owner@luvora.com',
-      'sunrise apartments',
-      '58000',
-      '69500',
-      '11500',
-      '25000',
-    ];
 
     for (const key of keys) {
       const isLuvoraKey =
@@ -199,22 +170,12 @@ export async function purgeLegacyMockStorage(): Promise<void> {
 
       if (!isCurrentVersion) {
         toRemove.push(key);
-      } else {
-        const val = await AsyncStorage.getItem(key);
-        if (val) {
-          const valLower = val.toLowerCase();
-          if (mockPatterns.some((pattern) => valLower.includes(pattern))) {
-            toRemove.push(key);
-          }
-        }
       }
     }
 
     if (toRemove.length > 0) {
       await AsyncStorage.multiRemove(toRemove);
     }
-    ownerMemoryCache.clear();
-    customerMemoryCache.clear();
   } catch {
     // Ignore storage errors
   }
@@ -348,30 +309,49 @@ export async function initializeRegisteredUserProfile(
   if (error) throw error;
 }
 
+/** Fetches the latest owner workspace directly from Supabase and updates local cache. */
+export async function fetchRemoteOwnerWorkspace(
+  uid: string,
+  hints?: { email?: string; fullName?: string }
+): Promise<OwnerWorkspaceRow | null> {
+  if (uid.startsWith('local-')) return loadOwnerLocalCache(uid);
+  const { data, error } = await supabase
+    .from('workspaces')
+    .select('*')
+    .eq('user_id', uid)
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+  if (!data) {
+    return null;
+  }
+
+  const normalized = normalizeOwnerRow(data as OwnerWorkspaceRow, hints);
+  await persistOwnerLocalCache(uid, normalized);
+  return normalized;
+}
+
 /** Seeds initial owner workspace data into Supabase / local cache. */
 export async function ensureUserWorkspaceInitialized(
   uid: string,
   hints: { email?: string; fullName?: string }
 ): Promise<void> {
-  const cached = await loadOwnerLocalCache(uid);
-  if (cached) {
-    return;
-  }
-
-  // Try checking Supabase remote first
+  // Always check Supabase remote first so other devices' edits are pulled cleanly
   try {
-    const { data, error } = await supabase
-      .from('workspaces')
-      .select('*')
-      .eq('user_id', uid)
-      .maybeSingle();
-
-    if (!error && data) {
-      await persistOwnerLocalCache(uid, data as OwnerWorkspaceRow);
+    const remote = await fetchRemoteOwnerWorkspace(uid, hints);
+    if (remote) {
       return;
     }
   } catch {
-    // Offline or table not present - return without overwriting remote
+    const cached = await loadOwnerLocalCache(uid);
+    if (cached) return;
+    return;
+  }
+
+  const cached = await loadOwnerLocalCache(uid);
+  if (cached) {
     return;
   }
 
@@ -396,40 +376,38 @@ export function subscribeUserWorkspace(
 ): () => void {
   let isCancelled = false;
   let lastRow: OwnerWorkspaceRow | null = null;
+  let hasRemoteSnapshot = false;
 
   const emitRow = (incoming: OwnerWorkspaceRow) => {
-    const row: OwnerWorkspaceRow = lastRow
+    const mergedRaw: OwnerWorkspaceRow = lastRow
       ? ({ ...lastRow, ...stripUndefined(incoming) } as OwnerWorkspaceRow)
       : incoming;
-    row.profile = row.profile || DEFAULT_OWNER_PROFILE;
-    row.settings = row.settings || DEFAULT_WORKSPACE_SETTINGS;
+    const row = normalizeOwnerRow(mergedRaw, hints);
     lastRow = row;
     callbacks.onWorkspaceDoc(row.profile, row.settings);
-    callbacks.onRooms(row.rooms || []);
-    callbacks.onRentMeta(row.rent_records || {});
-    callbacks.onDeposits(row.deposits || {});
+    callbacks.onRooms(row.rooms);
+    callbacks.onRentMeta(row.rent_records);
+    callbacks.onDeposits(row.deposits);
     callbacks.onTransactions(
-      (row.transactions || []).slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+      row.transactions.slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
     );
     callbacks.onNotifications(
-      (row.notifications || []).slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+      row.notifications.slice().sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
     );
-    callbacks.onStaff((row.staff || []).slice().sort((a, b) => a.name.localeCompare(b.name)));
+    callbacks.onStaff(row.staff.slice().sort((a, b) => a.name.localeCompare(b.name)));
   };
 
-  // 1. Deliver local cache immediately
+  // 1. Deliver existing local cache immediately for instant render (without overwriting remote)
   void loadOwnerLocalCache(uid).then((cached) => {
-    if (isCancelled) return;
-    if (cached && !isDirtyMockOwnerRow(cached)) {
+    if (isCancelled || hasRemoteSnapshot) return;
+    if (cached) {
       emitRow(cached);
     } else {
-      const fallback = createDefaultOwnerRow(uid, hints);
-      emitRow(fallback);
-      void persistOwnerLocalCache(uid, fallback);
+      emitRow(createDefaultOwnerRow(uid, hints));
     }
   });
 
-  // 2. Fetch remote Supabase workspace
+  // 2. Fetch authoritative remote Supabase workspace
   void (async () => {
     try {
       const { data, error } = await supabase
@@ -443,42 +421,29 @@ export function subscribeUserWorkspace(
         callbacks.onError?.(error);
         return;
       }
+      hasRemoteSnapshot = true;
       if (data) {
-        if (isDirtyMockOwnerRow(data as OwnerWorkspaceRow)) {
-          const cleanRow = createDefaultOwnerRow(uid, hints);
-          void persistOwnerLocalCache(uid, cleanRow);
-          emitRow(cleanRow);
-          try {
-            await supabase.from('workspaces').upsert(stripUndefined(cleanRow));
-          } catch {
-            // Ignore
-          }
-          return;
+        const merged = normalizeOwnerRow(data as OwnerWorkspaceRow, hints);
+        await persistOwnerLocalCache(uid, merged);
+        if (!isCancelled) {
+          emitRow(merged);
         }
-        const merged: OwnerWorkspaceRow = {
-          user_id: uid,
-          role: data.role || 'owner',
-          profile: data.profile || DEFAULT_OWNER_PROFILE,
-          settings: data.settings || DEFAULT_WORKSPACE_SETTINGS,
-          rooms: Array.isArray(data.rooms) ? data.rooms : [],
-          rent_records: data.rent_records || {},
-          deposits: data.deposits || {},
-          transactions: Array.isArray(data.transactions) ? data.transactions : [],
-          notifications: Array.isArray(data.notifications) ? data.notifications : [],
-          staff: Array.isArray(data.staff) ? data.staff : [],
-          initialized: true,
-          updated_at: data.updated_at || new Date().toISOString(),
-        };
-        void persistOwnerLocalCache(uid, merged);
-        emitRow(merged);
       } else {
-        const blankRow = createDefaultOwnerRow(uid, hints);
-        void persistOwnerLocalCache(uid, blankRow);
-        emitRow(blankRow);
+        const existingCache = await loadOwnerLocalCache(uid);
+        const seedRow = existingCache
+          ? normalizeOwnerRow(existingCache, hints)
+          : createDefaultOwnerRow(uid, hints);
+        await persistOwnerLocalCache(uid, seedRow);
+        if (!isCancelled) {
+          emitRow(seedRow);
+        }
         try {
-          await supabase.from('workspaces').upsert(stripUndefined(blankRow));
-        } catch {
-          // Supabase upsert fallback
+          const { error: upsertErr } = await supabase.from('workspaces').upsert(stripUndefined(seedRow));
+          if (upsertErr) {
+            callbacks.onError?.(upsertErr);
+          }
+        } catch (err) {
+          callbacks.onError?.(err);
         }
       }
     } catch (err: unknown) {
@@ -501,8 +466,9 @@ export function subscribeUserWorkspace(
         if (isCancelled) return;
         const newRow = payload.new as OwnerWorkspaceRow;
         if (newRow && newRow.user_id === uid) {
-          void persistOwnerLocalCache(uid, newRow);
-          emitRow(newRow);
+          const normalized = normalizeOwnerRow(newRow, hints);
+          void persistOwnerLocalCache(uid, normalized);
+          emitRow(normalized);
         }
       }
     )
@@ -519,55 +485,65 @@ async function mutateOwnerWorkspace(
   updater: (prev: OwnerWorkspaceRow) => OwnerWorkspaceRow,
   columnPatch?: Record<string, unknown> | ((updated: OwnerWorkspaceRow) => Record<string, unknown>)
 ): Promise<void> {
-  let current = ownerMemoryCache.get(uid);
-  if (!current) {
-    current = (await loadOwnerLocalCache(uid)) ?? undefined;
-  }
-  if (!current) {
+  await enqueueOwnerMutation(uid, async () => {
+    let current = ownerMemoryCache.get(uid);
+    if (!current) {
+      current = (await loadOwnerLocalCache(uid)) ?? undefined;
+    }
+    if (!current && !uid.startsWith('local-')) {
+      try {
+        const { data } = await supabase
+          .from('workspaces')
+          .select('*')
+          .eq('user_id', uid)
+          .maybeSingle();
+        if (data) {
+          current = normalizeOwnerRow(data as OwnerWorkspaceRow);
+        }
+      } catch {
+        // offline
+      }
+    }
+    if (!current) {
+      current = createDefaultOwnerRow(uid);
+    }
+
+    const updated = normalizeOwnerRow(updater(current));
+    updated.updated_at = new Date().toISOString();
+
+    if (uid.startsWith('local-')) {
+      await persistOwnerLocalCache(uid, updated);
+      return;
+    }
+
+    ownerMemoryCache.set(uid, updated);
+
+    const patch = typeof columnPatch === 'function' ? columnPatch(updated) : columnPatch;
+    const payloadToUpdate = patch
+      ? { ...patch, updated_at: updated.updated_at }
+      : stripUndefined(updated);
+
     try {
-      const { data } = await supabase
+      const { error: updateErr, count } = await supabase
         .from('workspaces')
-        .select('*')
-        .eq('user_id', uid)
-        .maybeSingle();
-      if (data) {
-        current = data as OwnerWorkspaceRow;
+        .update(stripUndefined(payloadToUpdate), { count: 'exact' })
+        .eq('user_id', uid);
+
+      if (updateErr || count === 0) {
+        const { error: upsertErr } = await supabase
+          .from('workspaces')
+          .upsert(stripUndefined(updated));
+        if (upsertErr) {
+          console.warn('[Supabase] Mutation error:', upsertErr.message);
+          throw upsertErr;
+        }
       }
-    } catch {
-      // offline
+      await persistOwnerLocalCache(uid, updated);
+    } catch (err) {
+      ownerMemoryCache.set(uid, current);
+      throw err;
     }
-  }
-  if (!current) {
-    current = createDefaultOwnerRow(uid);
-  }
-
-  const updated = updater(current);
-  updated.updated_at = new Date().toISOString();
-  await persistOwnerLocalCache(uid, updated);
-
-  const patch = typeof columnPatch === 'function' ? columnPatch(updated) : columnPatch;
-  const payloadToUpdate = patch
-    ? { ...patch, updated_at: updated.updated_at }
-    : stripUndefined(updated);
-
-  try {
-    const { error: updateErr, count } = await supabase
-      .from('workspaces')
-      .update(stripUndefined(payloadToUpdate), { count: 'exact' })
-      .eq('user_id', uid);
-
-    if (updateErr || count === 0) {
-      const { error: upsertErr } = await supabase
-        .from('workspaces')
-        .upsert(stripUndefined(updated));
-      if (upsertErr) {
-        console.warn('[Supabase] Mutation error:', upsertErr.message);
-        throw upsertErr;
-      }
-    }
-  } catch (err) {
-    throw err;
-  }
+  });
 }
 
 export async function saveOwnerProfile(uid: string, profile: OwnerProfile): Promise<void> {

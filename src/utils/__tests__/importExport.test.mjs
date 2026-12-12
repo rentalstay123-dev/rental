@@ -11,6 +11,11 @@ import {
   validateImportRow,
 } from '../importExport.ts';
 import { isDevPortalRole, normalizeUserRole } from '../../types/appData.ts';
+import {
+  buildPeriodicLedgerRows,
+  filterAndSummarizePeriodicRows,
+  parseTransactionDateParts,
+} from '../finance.ts';
 
 test('compareSemver compares semantic versions accurately', () => {
   assert.equal(compareSemver('1.0.0', '1.0.0'), 0);
@@ -119,4 +124,89 @@ test('parseRoomsCsvImport parses room rows, detects existing rooms, and catches 
   assert.equal(result.errors.length, 3);
   assert.deepEqual(result.discoveredFloors, ['Floor 1', 'Floor 2']);
   assert.deepEqual(result.discoveredRoomTypes, ['1 BHK', '2 BHK']);
+});
+
+test('periodic ledger accurately calculates added/deleted rent and date ranges', () => {
+  const rentTx1 = {
+    id: 'tx-rent-1',
+    kind: 'income',
+    title: 'Room rent (Shop 1)',
+    subtitle: 'Safwan · UPI',
+    amount: '₹9,000',
+    numericAmount: 9000,
+    date: '01 Dec 2026',
+    dateIso: '2026-12-01',
+    createdAt: 1796112000000,
+    roomId: 'shop-1',
+  };
+  const rentTx2 = {
+    id: 'tx-rent-2',
+    kind: 'income',
+    title: 'Room rent (Shop 2)',
+    subtitle: 'Karan · Cash',
+    amount: '₹6,000',
+    numericAmount: 6000,
+    date: '12 Dec 2026',
+    dateIso: '2026-12-12',
+    createdAt: 1797062400000,
+    roomId: 'shop-2',
+  };
+  const expenseTx = {
+    id: 'tx-exp-1',
+    kind: 'expense',
+    title: 'Plumbing Repair',
+    subtitle: 'Pipe fix',
+    amount: '₹1,500',
+    numericAmount: 1500,
+    date: '10 Dec 2026',
+    dateIso: '2026-12-10',
+    createdAt: 1796889600000,
+  };
+  const lastMonthTx = {
+    id: 'tx-prev-1',
+    kind: 'income',
+    title: 'Room rent (Shop 1)',
+    subtitle: 'Safwan · UPI',
+    amount: '₹9,000',
+    numericAmount: 9000,
+    date: '15 Nov 2026',
+    dateIso: '2026-11-15',
+    createdAt: 1794729600000,
+    roomId: 'shop-1',
+  };
+
+  const parts = parseTransactionDateParts(rentTx1);
+  assert.equal(parts.dateIso, '2026-12-01');
+
+  // Initial state with 2 rent inflows + 1 expense in Dec, 1 inflow in Nov
+  const rows = buildPeriodicLedgerRows([rentTx1, rentTx2, expenseTx, lastMonthTx], 'Maiyadi');
+  const decSummary = filterAndSummarizePeriodicRows(rows, {
+    fromIso: '2026-12-01',
+    toIso: '2026-12-31',
+  });
+  assert.equal(decSummary.rows.length, 3);
+  assert.equal(decSummary.totalInflow, 15000);
+  assert.equal(decSummary.totalOutflow, 1500);
+  assert.equal(decSummary.netBalance, 13500);
+
+  // Deleting rentTx1 updates periodic inflow and net balance immediately
+  const afterDeleteRows = buildPeriodicLedgerRows([rentTx2, expenseTx, lastMonthTx], 'Maiyadi');
+  const afterDeleteSummary = filterAndSummarizePeriodicRows(afterDeleteRows, {
+    fromIso: '2026-12-01',
+    toIso: '2026-12-31',
+  });
+  assert.equal(afterDeleteSummary.rows.length, 2);
+  assert.equal(afterDeleteSummary.totalInflow, 6000);
+  assert.equal(afterDeleteSummary.totalOutflow, 1500);
+  assert.equal(afterDeleteSummary.netBalance, 4500);
+
+  // Expense-only filter
+  const expenseOnly = filterAndSummarizePeriodicRows(afterDeleteRows, {
+    fromIso: '2026-12-01',
+    toIso: '2026-12-31',
+    typeFilter: 'Expense',
+  });
+  assert.equal(expenseOnly.totalInflow, 0);
+  assert.equal(expenseOnly.totalOutflow, 1500);
+  assert.equal(expenseOnly.netBalance, -1500);
 });
