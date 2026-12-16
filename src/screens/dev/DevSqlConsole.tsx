@@ -58,7 +58,7 @@ export default function DevSqlConsole() {
     >
       <DevPageHeader
         title="Read-Only SQL Console"
-        subtitle="Platform Admin · 30s timeout · 1000 row cap · No DDL/DML"
+        subtitle="Platform Admin · 30s timeout · 1000 row cap · Allowed: SELECT cols FROM table [WHERE col = value] [ORDER BY col] [LIMIT n]"
         onBack={goBack}
       />
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />

@@ -380,5 +380,7 @@ export interface ResidentRoomFromOwner {
   rentCycleDay: string | null;
   gracePeriod: string | null;
   ownerContact: Partial<CustomerOwnerContact> | null;
+  /** Raw caretaker from the RPC; merged into ownerContact when parsed. */
+  caretaker?: { name?: string; phone?: string; role?: string } | null;
 }
 

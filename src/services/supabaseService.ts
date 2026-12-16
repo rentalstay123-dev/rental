@@ -486,10 +486,23 @@ export async function fetchResidentRoomFromOwner(): Promise<ResidentRoomFromOwne
     rentMeta: value.rentMeta && typeof value.rentMeta === 'object' ? value.rentMeta : null,
     rentCycleDay: typeof value.rentCycleDay === 'string' ? value.rentCycleDay : null,
     gracePeriod: typeof value.gracePeriod === 'string' ? value.gracePeriod : null,
-    ownerContact:
-      value.ownerContact && typeof value.ownerContact === 'object'
-        ? (value.ownerContact as Record<string, string>)
-        : null,
+    ownerContact: (() => {
+      const base =
+        value.ownerContact && typeof value.ownerContact === 'object'
+          ? (value.ownerContact as Record<string, string>)
+          : null;
+      // The property's caretaker (from the owner's staff list) shown on the resident's Room screen.
+      const caretaker =
+        value.caretaker && typeof value.caretaker === 'object'
+          ? (value.caretaker as { name?: string; phone?: string })
+          : null;
+      if (!base && !caretaker) return null;
+      return {
+        ...(base ?? {}),
+        ...(caretaker?.name ? { caretakerName: caretaker.name } : {}),
+        ...(caretaker?.phone ? { caretakerPhone: caretaker.phone } : {}),
+      };
+    })(),
   };
 }
 

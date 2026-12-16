@@ -54,7 +54,7 @@ export default function DevRlsTester() {
     >
       <DevPageHeader
         title="RLS Policy Tester"
-        subtitle="Simulates authenticated JWT sub inside rolled-back transaction"
+        subtitle="Simulates authenticated JWT sub inside rolled-back transaction · Allowed: SELECT cols FROM table [WHERE col = value] [ORDER BY col] [LIMIT n]"
         onBack={goBack}
       />
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
