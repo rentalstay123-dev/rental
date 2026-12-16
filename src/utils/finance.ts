@@ -17,8 +17,32 @@ export const MONTHS_FULL = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-export function parseRupeeAmount(raw: string): number {
-  return parseInt(raw.replace(/[^0-9]/g, ''), 10) || 0;
+export function parseRupeeAmount(raw: string | number | undefined | null): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  }
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed.startsWith('-')) {
+    return 0;
+  }
+  const cleaned = trimmed.replace(/,/g, '').replace(/[^0-9.]/g, '');
+  if (!cleaned) return 0;
+  const dotIdx = cleaned.indexOf('.');
+  const normalized =
+    dotIdx === -1
+      ? cleaned
+      : `${cleaned.slice(0, dotIdx)}.${cleaned.slice(dotIdx + 1).replace(/\./g, '')}`;
+  const parsed = parseFloat(normalized);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+export function getTransactionAmount(
+  tx: Pick<TransactionItem, 'numericAmount' | 'amount'>
+): number {
+  if (typeof tx.numericAmount === 'number' && Number.isFinite(tx.numericAmount)) {
+    return Math.max(0, Math.round(tx.numericAmount));
+  }
+  return parseRupeeAmount(tx.amount || '0');
 }
 
 export function formatRupeeAmount(amount: number): string {
@@ -92,7 +116,11 @@ export function deriveRoomRentList(
   const defaultDue = getDefaultDueDateLabel(referenceDate, rentCycleDay);
 
   return [...rooms]
-    .filter((room) => room.status !== 'Vacant' || (rentMetaByRoomId[room.id]?.history.length ?? 0) > 0)
+    .filter(
+      (room) =>
+        (room.status || '').trim().toLowerCase() !== 'vacant' ||
+        (rentMetaByRoomId[room.id]?.history.length ?? 0) > 0
+    )
     .sort(sortRoomsByNumber)
     .map((room) => {
       const meta = rentMetaByRoomId[room.id];
@@ -122,11 +150,17 @@ export function deriveRoomRentList(
 
       const isCurrentCycleDue =
         currentStatus === 'Due' || currentStatus === 'Overdue';
-      let numericFullRent = numericRent;
+      const rawCyclePaid =
+        typeof meta?.cyclePaidAmount === 'number' && Number.isFinite(meta.cyclePaidAmount)
+          ? Math.max(0, Math.round(meta.cyclePaidAmount))
+          : 0;
+      const cyclePaidAmount = isCurrentCycleDue ? Math.min(numericRent, rawCyclePaid) : 0;
+      const remainingCycleRent = isCurrentCycleDue ? Math.max(0, numericRent - cyclePaidAmount) : 0;
+      let numericFullRent = isCurrentCycleDue ? remainingCycleRent : numericRent;
 
       if (numericPendingBalance > 0) {
         if (isCurrentCycleDue) {
-          numericFullRent = numericRent + numericPendingBalance;
+          numericFullRent = remainingCycleRent + numericPendingBalance;
         } else {
           // Occupied/paid for current cycle, only previous month's pending balance is due
           currentStatus = 'Due';
@@ -150,6 +184,7 @@ export function deriveRoomRentList(
         paymentCycle: meta?.paymentCycle ?? defaultCycle,
         currentStatus,
         statusBadgeText,
+        cyclePaidAmount,
         history: meta?.history ?? [],
       };
     });
@@ -202,17 +237,18 @@ function aggregateTransactionsIntoPeriod(
   let staffExpense = 0;
 
   for (const tx of txs) {
-    if (tx.kind === 'income') {
+    const amt = getTransactionAmount(tx);
+    if ((tx.kind || '').toLowerCase() === 'income') {
       if (isRentIncome(tx)) {
-        rentRevenue += tx.numericAmount;
+        rentRevenue += amt;
       } else {
-        maintenanceCollected += tx.numericAmount;
+        maintenanceCollected += amt;
       }
     } else {
       const cat = classifyExpenseCategory(tx);
-      if (cat === 'utilities') utilitiesExpense += tx.numericAmount;
-      else if (cat === 'staff') staffExpense += tx.numericAmount;
-      else repairsExpense += tx.numericAmount;
+      if (cat === 'utilities') utilitiesExpense += amt;
+      else if (cat === 'staff') staffExpense += amt;
+      else repairsExpense += amt;
     }
   }
 
@@ -274,9 +310,10 @@ export function buildDynamicReports(
       const startIso = toIsoDate(start);
       const endIso = toIsoDate(end);
 
-      const windowTxs = transactions.filter(
-        (tx) => tx.dateIso >= startIso && tx.dateIso <= endIso
-      );
+      const windowTxs = transactions.filter((tx) => {
+        const iso = parseTransactionDateParts(tx, now).dateIso;
+        return iso >= startIso && iso <= endIso;
+      });
       const startLbl = `${MONTHS_SHORT[start.getMonth()]} ${start.getDate()}`;
       const endLbl =
         start.getMonth() === end.getMonth()
@@ -309,7 +346,9 @@ export function buildDynamicReports(
     const years: ReportPeriodData[] = [];
     for (let y = currentYear - 2; y <= currentYear; y += 1) {
       const prefix = `${y}-`;
-      const yearTxs = transactions.filter((tx) => tx.dateIso.startsWith(prefix));
+      const yearTxs = transactions.filter((tx) =>
+        parseTransactionDateParts(tx, now).dateIso.startsWith(prefix)
+      );
       const isCurrentYear = y === currentYear;
       const endDate = isCurrentYear ? now : new Date(y, 11, 31);
 
@@ -336,7 +375,9 @@ export function buildDynamicReports(
     const y = target.getFullYear();
     const monthIdx = target.getMonth();
     const prefix = `${y}-${String(monthIdx + 1).padStart(2, '0')}`;
-    const monthTxs = transactions.filter((tx) => tx.dateIso.startsWith(prefix));
+    const monthTxs = transactions.filter((tx) =>
+      parseTransactionDateParts(tx, now).dateIso.startsWith(prefix)
+    );
     const isCurrentMonth = m === 0;
     const endDate = isCurrentMonth ? now : new Date(y, monthIdx + 1, 0);
 
@@ -390,12 +431,15 @@ export function computeDashboardMetrics(
   let prevExpenses = 0;
 
   for (const tx of transactions) {
-    if (tx.dateIso.startsWith(currPrefix)) {
-      if (tx.kind === 'income') totalIncome += tx.numericAmount;
-      else totalExpenses += tx.numericAmount;
-    } else if (tx.dateIso.startsWith(prevPrefix)) {
-      if (tx.kind === 'income') prevIncome += tx.numericAmount;
-      else prevExpenses += tx.numericAmount;
+    const iso = parseTransactionDateParts(tx, now).dateIso;
+    const amt = getTransactionAmount(tx);
+    const isIncome = (tx.kind || '').toLowerCase() === 'income';
+    if (iso.startsWith(currPrefix)) {
+      if (isIncome) totalIncome += amt;
+      else totalExpenses += amt;
+    } else if (iso.startsWith(prevPrefix)) {
+      if (isIncome) prevIncome += amt;
+      else prevExpenses += amt;
     }
   }
 
@@ -526,12 +570,10 @@ export function buildPeriodicLedgerRows(
   const rows: PeriodicLedgerRow[] = [];
 
   for (const tx of transactions) {
-    const amount = Number.isFinite(tx.numericAmount)
-      ? Math.max(0, tx.numericAmount)
-      : parseRupeeAmount(tx.amount || '0');
+    const amount = getTransactionAmount(tx);
     if (amount <= 0) continue;
 
-    const isIncome = tx.kind === 'income';
+    const isIncome = (tx.kind || '').toLowerCase() === 'income';
     const { dateIso, timestamp } = parseTransactionDateParts(tx);
     const category = classifyPeriodicCategory(tx);
     const dateShort = formatPeriodicDateLabel(dateIso);
@@ -566,6 +608,57 @@ export interface PeriodicFilterSummary {
   netBalance: number;
 }
 
+/** Sorts transactions by canonical local date (newest or oldest first). */
+export function sortTransactionsByDate(
+  transactions: TransactionItem[],
+  sortOrder: 'desc' | 'asc' = 'desc'
+): TransactionItem[] {
+  const dir = sortOrder === 'asc' ? 1 : -1;
+  return [...transactions].sort((a, b) => {
+    const partsA = parseTransactionDateParts(a);
+    const partsB = parseTransactionDateParts(b);
+    if (partsA.dateIso !== partsB.dateIso) {
+      return partsA.dateIso.localeCompare(partsB.dateIso) * dir;
+    }
+    if (partsA.timestamp !== partsB.timestamp) {
+      return (partsA.timestamp - partsB.timestamp) * dir;
+    }
+    return ((a.createdAt || 0) - (b.createdAt || 0)) * dir;
+  });
+}
+
+/** Filters transactions cleanly by This Month / All / Year / Specific YYYY-MM-DD Date. */
+export function filterTransactionsByPeriod(
+  transactions: TransactionItem[],
+  options: {
+    scope: 'This Month' | 'All';
+    selectedYear?: number | 'All';
+    selectedDateIso?: string | null;
+    now?: Date;
+  }
+): TransactionItem[] {
+  const { scope, selectedYear = 'All', selectedDateIso = null, now = new Date() } = options;
+
+  if (selectedDateIso) {
+    return transactions.filter(
+      (tx) => parseTransactionDateParts(tx).dateIso === selectedDateIso
+    );
+  }
+  if (selectedYear !== 'All') {
+    const prefix = `${selectedYear}-`;
+    return transactions.filter(
+      (tx) => parseTransactionDateParts(tx).dateIso.startsWith(prefix)
+    );
+  }
+  if (scope === 'This Month') {
+    const currMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    return transactions.filter(
+      (tx) => parseTransactionDateParts(tx).dateIso.startsWith(currMonthPrefix)
+    );
+  }
+  return transactions;
+}
+
 /** Filters periodic ledger rows using timezone-safe YYYY-MM-DD bounds and computes totals. */
 export function filterAndSummarizePeriodicRows(
   rows: PeriodicLedgerRow[],
@@ -574,9 +667,10 @@ export function filterAndSummarizePeriodicRows(
     toIso: string;
     typeFilter?: 'All' | 'Income' | 'Expense';
     searchQuery?: string;
+    sortOrder?: 'desc' | 'asc';
   }
 ): PeriodicFilterSummary {
-  const { fromIso, toIso, typeFilter = 'All', searchQuery = '' } = options;
+  const { fromIso, toIso, typeFilter = 'All', searchQuery = '', sortOrder = 'desc' } = options;
   const q = searchQuery.trim().toLowerCase();
 
   const filtered: PeriodicLedgerRow[] = [];
@@ -602,6 +696,12 @@ export function filterAndSummarizePeriodicRows(
       totalOutflow += row.amount;
     }
   }
+
+  const dir = sortOrder === 'asc' ? 1 : -1;
+  filtered.sort((a, b) => {
+    if (a.dateIso !== b.dateIso) return a.dateIso.localeCompare(b.dateIso) * dir;
+    return (a.timestamp - b.timestamp) * dir;
+  });
 
   return {
     rows: filtered,

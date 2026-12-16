@@ -12,9 +12,16 @@ import {
 } from '../importExport.ts';
 import { isDevPortalRole, normalizeUserRole } from '../../types/appData.ts';
 import {
+  buildDynamicReports,
   buildPeriodicLedgerRows,
+  computeDashboardMetrics,
+  deriveRoomRentList,
   filterAndSummarizePeriodicRows,
+  filterTransactionsByPeriod,
+  getTransactionAmount,
+  parseRupeeAmount,
   parseTransactionDateParts,
+  sortTransactionsByDate,
 } from '../finance.ts';
 
 test('compareSemver compares semantic versions accurately', () => {
@@ -209,4 +216,143 @@ test('periodic ledger accurately calculates added/deleted rent and date ranges',
   assert.equal(expenseOnly.totalInflow, 0);
   assert.equal(expenseOnly.totalOutflow, 1500);
   assert.equal(expenseOnly.netBalance, -1500);
+
+  // Date sort ascending / descending in both periodic ledger and transactions
+  const ascSummary = filterAndSummarizePeriodicRows(rows, {
+    fromIso: '2026-12-01',
+    toIso: '2026-12-31',
+    sortOrder: 'asc',
+  });
+  assert.deepEqual(
+    ascSummary.rows.map((r) => r.dateIso),
+    ['2026-12-01', '2026-12-10', '2026-12-12']
+  );
+  assert.equal(ascSummary.totalInflow, 15000);
+
+  const sortedTxsAsc = sortTransactionsByDate([rentTx2, rentTx1, expenseTx], 'asc');
+  assert.deepEqual(
+    sortedTxsAsc.map((t) => t.id),
+    ['tx-rent-1', 'tx-exp-1', 'tx-rent-2']
+  );
+  const sortedTxsDesc = sortTransactionsByDate([rentTx1, expenseTx, rentTx2], 'desc');
+  assert.deepEqual(
+    sortedTxsDesc.map((t) => t.id),
+    ['tx-rent-2', 'tx-exp-1', 'tx-rent-1']
+  );
+
+  // filterTransactionsByPeriod supports This Month, All, Year, and specific Date filtering
+  const refNow = new Date(2026, 11, 15, 10, 0, 0);
+  const olderYearTx = {
+    id: 'tx-2025',
+    kind: 'expense',
+    title: 'Maintenance 2025',
+    subtitle: 'Old bill',
+    amount: '₹500',
+    numericAmount: 500,
+    date: '10 Nov 2025',
+    dateIso: '2025-11-10',
+  };
+  const allPeriodTxs = [rentTx1, expenseTx, rentTx2, lastMonthTx, olderYearTx];
+
+  assert.deepEqual(
+    filterTransactionsByPeriod(allPeriodTxs, { scope: 'This Month', now: refNow }).map((t) => t.id),
+    ['tx-rent-1', 'tx-exp-1', 'tx-rent-2']
+  );
+  assert.deepEqual(
+    filterTransactionsByPeriod(allPeriodTxs, { scope: 'All', now: refNow }).map((t) => t.id),
+    ['tx-rent-1', 'tx-exp-1', 'tx-rent-2', 'tx-prev-1', 'tx-2025']
+  );
+  assert.deepEqual(
+    filterTransactionsByPeriod(allPeriodTxs, { scope: 'All', selectedYear: 2025, now: refNow }).map((t) => t.id),
+    ['tx-2025']
+  );
+  assert.deepEqual(
+    filterTransactionsByPeriod(allPeriodTxs, { scope: 'All', selectedYear: 2026, now: refNow }).map((t) => t.id),
+    ['tx-rent-1', 'tx-exp-1', 'tx-rent-2', 'tx-prev-1']
+  );
+  assert.deepEqual(
+    filterTransactionsByPeriod(allPeriodTxs, { scope: 'All', selectedDateIso: '2026-12-10', now: refNow }).map(
+      (t) => t.id
+    ),
+    ['tx-exp-1']
+  );
+
+  // parseRupeeAmount & getTransactionAmount protect against decimals, negatives, and NaN
+  assert.equal(parseRupeeAmount('₹9,000'), 9000);
+  assert.equal(parseRupeeAmount('5000.00'), 5000);
+  assert.equal(parseRupeeAmount('3500.75'), 3501);
+  assert.equal(parseRupeeAmount('-500'), 0);
+  assert.equal(
+    getTransactionAmount({ numericAmount: Number.NaN, amount: '₹4,200' }),
+    4200
+  );
+
+  // Partial rent payment reduces remaining monthly rent due instead of keeping full rent due
+  const partialRoom = {
+    id: 'r-partial',
+    roomNumber: 'Room 105',
+    wing: 'Floor 1',
+    type: '1 BHK',
+    monthlyRent: '₹10,000',
+    depositAmount: '₹20,000',
+    pendingBalance: '₹0',
+    status: 'Rent due',
+    members: [{ id: 'm1', name: 'Asha', role: 'Primary', phone: '9999999999' }],
+  };
+  const partialRentList = deriveRoomRentList(
+    [partialRoom],
+    {
+      'r-partial': {
+        roomId: 'r-partial',
+        maintenanceAmount: '₹0',
+        advancePayment: '₹0',
+        dueDate: '01 Dec 2026',
+        paymentCycle: 'Monthly',
+        currentStatus: 'Due',
+        statusBadgeText: 'Due',
+        cyclePaidAmount: 4000,
+        history: [],
+      },
+    },
+    'Monthly',
+    '1st of every month',
+    refNow
+  );
+  assert.equal(partialRentList.length, 1);
+  assert.equal(partialRentList[0].numericFullRent, 6000);
+  assert.equal(partialRentList[0].cyclePaidAmount, 4000);
+
+  // Dashboard, Reports, and Accounts totals match even if a legacy tx is missing dateIso
+  const legacyIncomeTx = {
+    id: 'tx-legacy',
+    kind: 'income',
+    title: 'Parking Fee',
+    subtitle: 'Additional income',
+    amount: '₹2,500',
+    numericAmount: 2500,
+    date: '05 Dec 2026',
+    dateIso: '',
+  };
+  const metrics = computeDashboardMetrics(
+    [partialRoom],
+    partialRentList,
+    [rentTx1, rentTx2, expenseTx, legacyIncomeTx],
+    refNow
+  );
+  assert.equal(metrics.totalIncome, 17500);
+  assert.equal(metrics.totalExpenses, 1500);
+  assert.equal(metrics.netProfit, 16000);
+  assert.equal(metrics.pendingRentTotal, 6000);
+
+  const monthlyReport = buildDynamicReports(
+    'Monthly',
+    [rentTx1, rentTx2, expenseTx, legacyIncomeTx],
+    [partialRoom],
+    partialRentList,
+    refNow
+  );
+  const currentMonthReport = monthlyReport[monthlyReport.length - 1];
+  assert.equal(currentMonthReport.totalInflow, '₹17,500');
+  assert.equal(currentMonthReport.totalOutflow, '₹1,500');
+  assert.equal(currentMonthReport.netProfit, '₹16,000');
 });

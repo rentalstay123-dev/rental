@@ -261,11 +261,11 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
     label: string;
     value: string;
   }[] = [
-    { key: 'name', icon: 'user', label: 'Full Name', value: fullName },
-    { key: 'email', icon: 'mail', label: 'Email Address', value: email },
-    { key: 'phone', icon: 'phone', label: 'Phone Number', value: phone || 'Not added' },
-    { key: 'property', icon: 'map-pin', label: 'Property', value: propertyName || 'Not set' },
-  ];
+      { key: 'name', icon: 'user', label: 'Full Name', value: fullName },
+      { key: 'email', icon: 'mail', label: 'Email Address', value: email },
+      { key: 'phone', icon: 'phone', label: 'Phone Number', value: phone || 'Not added' },
+      { key: 'property', icon: 'map-pin', label: 'Property', value: propertyName || 'Not set' },
+    ];
 
   return (
     <View style={styles.outerScreen}>
@@ -304,176 +304,176 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
             <ProfilePageSkeleton />
           ) : (
             <>
-          {/* Identity Summary Card */}
-          <View style={styles.heroCard}>
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarInitials}>{getInitials(fullName)}</Text>
-            </View>
-
-            <View style={styles.heroTextCol}>
-              <View style={styles.heroNameRow}>
-                <Text style={styles.heroName} numberOfLines={1}>
-                  {fullName}
-                </Text>
-                <View style={styles.rolePill}>
-                  <Text style={styles.rolePillText}>Owner</Text>
+              {/* Identity Summary Card */}
+              <View style={styles.heroCard}>
+                <View style={styles.avatarCircle}>
+                  <Text style={styles.avatarInitials}>{getInitials(fullName)}</Text>
                 </View>
+
+                <View style={styles.heroTextCol}>
+                  <View style={styles.heroNameRow}>
+                    <Text style={styles.heroName} numberOfLines={1}>
+                      {fullName}
+                    </Text>
+                    <View style={styles.rolePill}>
+                      <Text style={styles.rolePillText}>Owner</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.heroSub} numberOfLines={1}>
+                    {propertyName}
+                  </Text>
+                  <Text style={styles.heroEmail} numberOfLines={1}>
+                    {email}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.editIconButton}
+                  activeOpacity={0.75}
+                  onPress={openEditProfileModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit profile details"
+                >
+                  <Feather name="edit-2" size={Typography.iconSize.sm} color={Palette.primary} />
+                </TouchableOpacity>
               </View>
-              <Text style={styles.heroSub} numberOfLines={1}>
-                {propertyName}
-              </Text>
-              <Text style={styles.heroEmail} numberOfLines={1}>
-                {email}
-              </Text>
-            </View>
 
-            <TouchableOpacity
-              style={styles.editIconButton}
-              activeOpacity={0.75}
-              onPress={openEditProfileModal}
-              accessibilityRole="button"
-              accessibilityLabel="Edit profile details"
-            >
-              <Feather name="edit-2" size={Typography.iconSize.sm} color={Palette.primary} />
-            </TouchableOpacity>
-          </View>
+              {/* Personal Details Card */}
+              <View style={styles.sectionCard}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionHeader}>PERSONAL DETAILS</Text>
+                  <TouchableOpacity
+                    onPress={openEditProfileModal}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.sectionActionText}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
 
-          {/* Personal Details Card */}
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionHeader}>PERSONAL DETAILS</Text>
-              <TouchableOpacity
-                onPress={openEditProfileModal}
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={styles.sectionActionText}>Edit</Text>
-              </TouchableOpacity>
-            </View>
+                {personalRows.map((row, index) => (
+                  <React.Fragment key={row.key}>
+                    <View style={styles.detailRow}>
+                      <View style={styles.iconTile}>
+                        <Feather name={row.icon} size={Typography.iconSize.sm} color={Palette.primary} />
+                      </View>
+                      <View style={styles.detailTextCol}>
+                        <Text style={styles.detailLabel}>{row.label}</Text>
+                        <Text style={styles.detailValue}>{row.value}</Text>
+                      </View>
+                    </View>
+                    {index < personalRows.length - 1 && <View style={styles.divider} />}
+                  </React.Fragment>
+                ))}
+              </View>
 
-            {personalRows.map((row, index) => (
-              <React.Fragment key={row.key}>
-                <View style={styles.detailRow}>
+              {/* Payout Bank Account Card */}
+              <View style={styles.sectionCard}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionHeader}>PAYOUT BANK ACCOUNT</Text>
+                  <TouchableOpacity
+                    onPress={openEditBankModal}
+                    activeOpacity={0.7}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.sectionActionText}>Update</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.bankRow}>
                   <View style={styles.iconTile}>
-                    <Feather name={row.icon} size={Typography.iconSize.sm} color={Palette.primary} />
+                    <MaterialCommunityIcons name="bank" size={Typography.iconSize.sm} color={Palette.primary} />
                   </View>
-                  <View style={styles.detailTextCol}>
-                    <Text style={styles.detailLabel}>{row.label}</Text>
-                    <Text style={styles.detailValue}>{row.value}</Text>
+                  <View style={styles.bankTextCol}>
+                    <View style={styles.bankTitleRow}>
+                      <Text style={styles.bankName}>{bankName}</Text>
+                      <View style={styles.primaryBadge}>
+                        <Text style={styles.primaryBadgeText}>Primary</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.bankMeta}>
+                      {accountHolder} · A/C {maskAccountNumber(accountNumber)}
+                    </Text>
+                    <Text style={styles.bankIfsc}>IFSC {ifscCode}</Text>
                   </View>
                 </View>
-                {index < personalRows.length - 1 && <View style={styles.divider} />}
-              </React.Fragment>
-            ))}
-          </View>
-
-          {/* Payout Bank Account Card */}
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionHeader}>PAYOUT BANK ACCOUNT</Text>
-              <TouchableOpacity
-                onPress={openEditBankModal}
-                activeOpacity={0.7}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={styles.sectionActionText}>Update</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.bankRow}>
-              <View style={styles.iconTile}>
-                <MaterialCommunityIcons name="bank" size={Typography.iconSize.sm} color={Palette.primary} />
               </View>
-              <View style={styles.bankTextCol}>
-                <View style={styles.bankTitleRow}>
-                  <Text style={styles.bankName}>{bankName}</Text>
-                  <View style={styles.primaryBadge}>
-                    <Text style={styles.primaryBadgeText}>Primary</Text>
-                  </View>
-                </View>
-                <Text style={styles.bankMeta}>
-                  {accountHolder} · A/C {maskAccountNumber(accountNumber)}
+
+              {/* Security & Preferences Card */}
+              <View style={styles.sectionCard}>
+                <Text style={[styles.sectionHeader, styles.sectionHeaderStandalone]}>
+                  SECURITY & PREFERENCES
                 </Text>
-                <Text style={styles.bankIfsc}>IFSC {ifscCode}</Text>
-              </View>
-            </View>
-          </View>
 
-          {/* Security & Preferences Card */}
-          <View style={styles.sectionCard}>
-            <Text style={[styles.sectionHeader, styles.sectionHeaderStandalone]}>
-              SECURITY & PREFERENCES
-            </Text>
+                <View style={styles.preferenceRow}>
+                  <View style={styles.iconTile}>
+                    <Feather name="shield" size={Typography.iconSize.sm} color={Palette.primary} />
+                  </View>
+                  <View style={styles.preferenceTextCol}>
+                    <Text style={styles.preferenceTitle}>Biometric Lock</Text>
+                    <Text style={styles.preferenceSub}>Unlock app with Face ID or fingerprint</Text>
+                  </View>
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={(val) =>
+                      void saveProfileToDb({ ...profile, biometricEnabled: val })
+                    }
+                    trackColor={{ false: Palette.border, true: Palette.primary }}
+                    thumbColor={Palette.surface}
+                  />
+                </View>
 
-            <View style={styles.preferenceRow}>
-              <View style={styles.iconTile}>
-                <Feather name="shield" size={Typography.iconSize.sm} color={Palette.primary} />
-              </View>
-              <View style={styles.preferenceTextCol}>
-                <Text style={styles.preferenceTitle}>Biometric Lock</Text>
-                <Text style={styles.preferenceSub}>Unlock app with Face ID or fingerprint</Text>
-              </View>
-              <Switch
-                value={biometricEnabled}
-                onValueChange={(val) =>
-                  void saveProfileToDb({ ...profile, biometricEnabled: val })
-                }
-                trackColor={{ false: Palette.border, true: Palette.primary }}
-                thumbColor={Palette.surface}
-              />
-            </View>
+                <View style={styles.divider} />
 
-            <View style={styles.divider} />
+                <View style={styles.preferenceRow}>
+                  <View style={styles.iconTile}>
+                    <Feather name="bell" size={Typography.iconSize.sm} color={Palette.primary} />
+                  </View>
+                  <View style={styles.preferenceTextCol}>
+                    <Text style={styles.preferenceTitle}>Payment Alerts</Text>
+                    <Text style={styles.preferenceSub}>SMS & WhatsApp collection updates</Text>
+                  </View>
+                  <Switch
+                    value={alertsEnabled}
+                    onValueChange={(val) =>
+                      void saveProfileToDb({ ...profile, alertsEnabled: val })
+                    }
+                    trackColor={{ false: Palette.border, true: Palette.primary }}
+                    thumbColor={Palette.surface}
+                  />
+                </View>
 
-            <View style={styles.preferenceRow}>
-              <View style={styles.iconTile}>
-                <Feather name="bell" size={Typography.iconSize.sm} color={Palette.primary} />
-              </View>
-              <View style={styles.preferenceTextCol}>
-                <Text style={styles.preferenceTitle}>Payment Alerts</Text>
-                <Text style={styles.preferenceSub}>SMS & WhatsApp collection updates</Text>
-              </View>
-              <Switch
-                value={alertsEnabled}
-                onValueChange={(val) =>
-                  void saveProfileToDb({ ...profile, alertsEnabled: val })
-                }
-                trackColor={{ false: Palette.border, true: Palette.primary }}
-                thumbColor={Palette.surface}
-              />
-            </View>
+                <View style={styles.divider} />
 
-            <View style={styles.divider} />
-
-            <TouchableOpacity
-              style={styles.preferenceRow}
-              activeOpacity={0.7}
-              onPress={openPasswordModal}
-              accessibilityRole="button"
-              accessibilityLabel="Change Password"
-            >
-              <View style={styles.iconTile}>
-                <Feather name="lock" size={Typography.iconSize.sm} color={Palette.primary} />
+                <TouchableOpacity
+                  style={styles.preferenceRow}
+                  activeOpacity={0.7}
+                  onPress={openPasswordModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change Password"
+                >
+                  <View style={styles.iconTile}>
+                    <Feather name="lock" size={Typography.iconSize.sm} color={Palette.primary} />
+                  </View>
+                  <View style={styles.preferenceTextCol}>
+                    <Text style={styles.preferenceTitle}>Change Password</Text>
+                    <Text style={styles.preferenceSub}>Update account login password</Text>
+                  </View>
+                  <Feather name="chevron-right" size={Typography.iconSize.base} color={Palette.primary} />
+                </TouchableOpacity>
               </View>
-              <View style={styles.preferenceTextCol}>
-                <Text style={styles.preferenceTitle}>Change Password</Text>
-                <Text style={styles.preferenceSub}>Update account login password</Text>
-              </View>
-              <Feather name="chevron-right" size={Typography.iconSize.base} color={Palette.primary} />
-            </TouchableOpacity>
-          </View>
 
-          {/* Log Out Action */}
-          <TouchableOpacity
-            style={styles.logoutButton}
-            activeOpacity={0.85}
-            onPress={() => setShowLogoutConfirm(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Log Out"
-          >
-            <Feather name="log-out" size={Typography.iconSize.sm} color={Palette.onPrimary} />
-            <Text style={styles.logoutButtonText}>Log Out</Text>
-          </TouchableOpacity>
+              {/* Log Out Action */}
+              <TouchableOpacity
+                style={styles.logoutButton}
+                activeOpacity={0.85}
+                onPress={() => setShowLogoutConfirm(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Log Out"
+              >
+                <Feather name="log-out" size={Typography.iconSize.sm} color={Palette.onPrimary} />
+                <Text style={styles.logoutButtonText}>Log Out</Text>
+              </TouchableOpacity>
             </>
           )}
         </View>

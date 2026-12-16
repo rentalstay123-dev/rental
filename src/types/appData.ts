@@ -56,6 +56,7 @@ export interface RoomRentMeta {
   paymentCycle: string;
   currentStatus: RoomRentStatus;
   statusBadgeText: string;
+  cyclePaidAmount?: number;
   history: PaymentRecord[];
 }
 
@@ -74,6 +75,7 @@ export interface ResolvedRoomRent {
   paymentCycle: string;
   currentStatus: RoomRentStatus;
   statusBadgeText: string;
+  cyclePaidAmount?: number;
   history: PaymentRecord[];
 }
 

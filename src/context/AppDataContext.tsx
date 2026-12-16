@@ -33,6 +33,7 @@ import {
   saveOwnerProfile,
   saveRoomsFullList,
   saveWorkspaceSettings,
+  saveWorkspaceSettingsAndRooms,
   subscribeUserWorkspace,
   upsertDepositOverride,
   upsertNotification,
@@ -79,6 +80,7 @@ export interface RecordPaymentInput {
   rentAppliedNum: number;
   excessAdvanceNum: number;
   remainingPendingBalanceNum?: number;
+  nextCyclePaidAmount?: number;
   updatedAdvanceFormatted: string;
   updatedDueDate: string;
   isThisMonthSettled: boolean;
@@ -124,6 +126,10 @@ interface AppDataContextValue {
   refreshWorkspace: () => Promise<void>;
   updateProfile: (next: OwnerProfile) => Promise<void>;
   updateSettings: (patch: Partial<WorkspaceSettings>) => Promise<void>;
+  updateSettingsAndRooms: (
+    patch: Partial<WorkspaceSettings>,
+    roomsUpdater: RoomItem[] | ((prev: RoomItem[]) => RoomItem[])
+  ) => Promise<void>;
   setFloors: React.Dispatch<React.SetStateAction<string[]>>;
   setRoomTypes: React.Dispatch<React.SetStateAction<string[]>>;
   setMaintenanceReasons: React.Dispatch<React.SetStateAction<string[]>>;
@@ -170,6 +176,12 @@ function getFriendlySyncError(error: unknown): string {
   return msg ? `Cloud sync issue: ${msg}` : 'Could not sync with Supabase.';
 }
 
+let nextClientSeq = 0;
+function nextUniqueId(prefix: string, ts: number = Date.now()): string {
+  nextClientSeq += 1;
+  return `${prefix}-${ts}-${nextClientSeq}`;
+}
+
 export function AppDataProvider({ uid, userEmail, userName, children }: AppDataProviderProps) {
   const [profile, setProfile] = useState<OwnerProfile>(() => ({
     ...DEFAULT_OWNER_PROFILE,
@@ -201,6 +213,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const settingsRef = useRef(settings);
   const roomsRef = useRef(rooms);
   const rentMetaRef = useRef(rentMetaByRoomId);
+  const transactionsRef = useRef(transactions);
   const notificationsRef = useRef(notifications);
   const workspaceNotificationsRef = useRef(workspaceNotifications);
 
@@ -208,10 +221,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     settingsRef.current = settings;
     roomsRef.current = rooms;
     rentMetaRef.current = rentMetaByRoomId;
+    transactionsRef.current = transactions;
     notificationsRef.current = notifications;
     serviceRequestsRef.current = serviceRequests;
     workspaceNotificationsRef.current = workspaceNotifications;
-  }, [settings, rooms, rentMetaByRoomId, notifications, serviceRequests, workspaceNotifications]);
+  }, [settings, rooms, rentMetaByRoomId, transactions, notifications, serviceRequests, workspaceNotifications]);
 
   const loadServiceRequests = useCallback(async () => {
     if (uid.startsWith('local-')) return;
@@ -446,6 +460,26 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     [uid, persistSafe]
   );
 
+  const updateSettingsAndRooms = useCallback(
+    async (
+      patch: Partial<WorkspaceSettings>,
+      roomsUpdater: RoomItem[] | ((prev: RoomItem[]) => RoomItem[])
+    ) => {
+      const nextSettings = { ...settingsRef.current, ...patch };
+      const rawNextRooms =
+        typeof roomsUpdater === 'function' ? roomsUpdater(roomsRef.current) : roomsUpdater;
+      const sortedRooms = [...rawNextRooms].sort(sortRoomsByNumber);
+
+      settingsRef.current = nextSettings;
+      roomsRef.current = sortedRooms;
+      setSettings(nextSettings);
+      setRooms(sortedRooms);
+
+      await persistSafe(() => saveWorkspaceSettingsAndRooms(uid, nextSettings, sortedRooms));
+    },
+    [uid, persistSafe]
+  );
+
   const setFloors: React.Dispatch<React.SetStateAction<string[]>> = useCallback(
     (updater) => {
       const nextFloors =
@@ -480,7 +514,9 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       setRooms((prev) => {
         const exists = prev.some((r) => r.id === room.id);
         const updated = exists ? prev.map((r) => (r.id === room.id ? room : r)) : [...prev, room];
-        return updated.sort(sortRoomsByNumber);
+        const sorted = updated.sort(sortRoomsByNumber);
+        roomsRef.current = sorted;
+        return sorted;
       });
       await persistSafe(() => upsertRoom(uid, room));
     },
@@ -490,7 +526,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const addRooms = useCallback(
     async (newRooms: RoomItem[]) => {
       if (newRooms.length === 0) return;
-      setRooms((prev) => [...prev, ...newRooms].sort(sortRoomsByNumber));
+      setRooms((prev) => {
+        const sorted = [...prev, ...newRooms].sort(sortRoomsByNumber);
+        roomsRef.current = sorted;
+        return sorted;
+      });
       await persistSafe(() => upsertRoomsBatch(uid, newRooms));
     },
     [uid, persistSafe]
@@ -498,10 +538,15 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
 
   const removeRoom = useCallback(
     async (room: RoomItem) => {
-      setRooms((prev) => prev.filter((r) => r.id !== room.id));
+      setRooms((prev) => {
+        const filtered = prev.filter((r) => r.id !== room.id);
+        roomsRef.current = filtered;
+        return filtered;
+      });
       setRentMetaByRoomId((prev) => {
         const next = { ...prev };
         delete next[room.id];
+        rentMetaRef.current = next;
         return next;
       });
       setDepositOverrides((prev) => {
@@ -605,6 +650,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         room,
         paidNum,
         remainingPendingBalanceNum,
+        nextCyclePaidAmount,
         updatedAdvanceFormatted,
         updatedDueDate,
         isThisMonthSettled,
@@ -614,17 +660,29 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       } = input;
 
       const existingMeta = rentMetaRef.current[room.id];
+      const wasOnlyOldBal = room.statusBadgeText === 'Old Bal';
+      const fallbackUnsettledStatus = wasOnlyOldBal
+        ? existingMeta?.currentStatus ?? 'Paid'
+        : room.currentStatus;
+      const fallbackUnsettledBadge = wasOnlyOldBal
+        ? existingMeta?.statusBadgeText ?? 'Paid'
+        : room.statusBadgeText;
+
       const nextMeta: RoomRentMeta = {
         roomId: room.id,
         maintenanceAmount: existingMeta?.maintenanceAmount ?? room.maintenanceAmount,
         advancePayment: updatedAdvanceFormatted,
         dueDate: updatedDueDate,
         paymentCycle: existingMeta?.paymentCycle ?? room.paymentCycle,
-        currentStatus: isThisMonthSettled ? 'Paid' : room.currentStatus,
-        statusBadgeText: isThisMonthSettled ? 'Paid' : room.statusBadgeText,
+        currentStatus: isThisMonthSettled ? 'Paid' : fallbackUnsettledStatus,
+        statusBadgeText: isThisMonthSettled ? 'Paid' : fallbackUnsettledBadge,
+        cyclePaidAmount: isThisMonthSettled
+          ? 0
+          : nextCyclePaidAmount ?? existingMeta?.cyclePaidAmount ?? room.cyclePaidAmount ?? 0,
         history: [...newRecords, ...(existingMeta?.history ?? room.history)],
       };
 
+      rentMetaRef.current = { ...rentMetaRef.current, [room.id]: nextMeta };
       setRentMetaByRoomId((prev) => ({ ...prev, [room.id]: nextMeta }));
 
       const targetRoom = roomsRef.current.find((r) => r.id === room.id);
@@ -646,12 +704,14 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
             ? { pendingBalance: nextPendingBalNum > 0 ? formatRupeeAmount(nextPendingBalNum) : '₹0' }
             : {}),
         };
-        setRooms((prev) => prev.map((r) => (r.id === updatedRoom!.id ? updatedRoom! : r)));
+        const nextRooms = roomsRef.current.map((r) => (r.id === updatedRoom!.id ? updatedRoom! : r));
+        roomsRef.current = nextRooms;
+        setRooms(nextRooms);
       }
 
       const now = Date.now();
       const tx: TransactionItem = {
-        id: `tx-rent-${now}`,
+        id: nextUniqueId('tx-rent', now),
         kind: 'income',
         title: `Room rent (${room.roomNumber})`,
         subtitle: `${room.tenantName} · ${mode}`,
@@ -662,10 +722,14 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         createdAt: now,
         roomId: room.id,
       };
-      setTransactions((prev) => [tx, ...prev]);
+      setTransactions((prev) => {
+        const next = [tx, ...prev];
+        transactionsRef.current = next;
+        return next;
+      });
 
       const paymentNotice: NotificationItem = {
-        id: `sys-pay-${now}`,
+        id: nextUniqueId('sys-pay', now),
         type: 'system',
         title: `${room.tenantName} · ${room.roomNumber}`,
         roomNumber: room.roomNumber,
@@ -676,7 +740,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         createdAt: now,
         isRead: false,
       };
-      setNotifications((prev) => [paymentNotice, ...prev]);
+      setNotifications((prev) => {
+        const next = [paymentNotice, ...prev];
+        notificationsRef.current = next;
+        return next;
+      });
 
       await persistSafe(() =>
         recordPaymentBatch(uid, nextMeta, updatedRoom, tx, paymentNotice)
@@ -705,10 +773,14 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         paymentCycle: existingMeta?.paymentCycle ?? 'Monthly',
         currentStatus: 'Due',
         statusBadgeText: 'Due',
+        cyclePaidAmount: 0,
         history: existingMeta?.history ?? [],
       };
 
-      setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
+      const nextRooms = roomsRef.current.map((r) => (r.id === roomId ? updatedRoom : r));
+      roomsRef.current = nextRooms;
+      setRooms(nextRooms);
+      rentMetaRef.current = { ...rentMetaRef.current, [roomId]: nextMeta };
       setRentMetaByRoomId((prev) => ({ ...prev, [roomId]: nextMeta }));
 
       await persistSafe(async () => {
@@ -734,18 +806,23 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     async (input: AddTransactionInput) => {
       const dateObj = input.dateObj ?? new Date();
       const now = Date.now();
+      const safeAmount = Math.max(0, Math.round(input.numericAmount));
       const tx: TransactionItem = {
-        id: `tx-${now}`,
+        id: nextUniqueId('tx', now),
         kind: input.kind,
         title: input.title,
         subtitle: input.subtitle,
-        amount: formatRupeeAmount(input.numericAmount),
-        numericAmount: input.numericAmount,
+        amount: formatRupeeAmount(safeAmount),
+        numericAmount: safeAmount,
         date: formatShortDate(dateObj),
         dateIso: toIsoDate(dateObj),
         createdAt: now,
       };
-      setTransactions((prev) => [tx, ...prev]);
+      setTransactions((prev) => {
+        const next = [tx, ...prev];
+        transactionsRef.current = next;
+        return next;
+      });
       await persistSafe(() => upsertTransaction(uid, tx));
     },
     [uid, persistSafe]
@@ -753,7 +830,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
 
   const removeTransaction = useCallback(
     async (txId: string) => {
-      setTransactions((prev) => prev.filter((t) => t.id !== txId));
+      setTransactions((prev) => {
+        const next = prev.filter((t) => t.id !== txId);
+        transactionsRef.current = next;
+        return next;
+      });
       await persistSafe(() => deleteTransaction(uid, txId));
     },
     [uid, persistSafe]
@@ -906,7 +987,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       setStaff((prev) => prev.map((s) => (s.id === member.id ? updatedMember : s)));
 
       const tx: TransactionItem = {
-        id: `tx-staff-${now}`,
+        id: nextUniqueId('tx-staff', now),
         kind: 'expense',
         title: `Staff Salary (${member.name})`,
         subtitle: `${member.role} · ${member.shift}`,
@@ -916,7 +997,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         dateIso: toIsoDate(payDate),
         createdAt: now,
       };
-      setTransactions((prev) => [tx, ...prev]);
+      setTransactions((prev) => {
+        const next = [tx, ...prev];
+        transactionsRef.current = next;
+        return next;
+      });
 
       await persistSafe(async () => {
         await upsertStaffMember(uid, updatedMember);
@@ -1004,6 +1089,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       refreshWorkspace,
       updateProfile,
       updateSettings,
+      updateSettingsAndRooms,
       setFloors,
       setRoomTypes,
       setMaintenanceReasons,
@@ -1045,6 +1131,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       refreshWorkspace,
       updateProfile,
       updateSettings,
+      updateSettingsAndRooms,
       setFloors,
       setRoomTypes,
       setMaintenanceReasons,
