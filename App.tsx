@@ -379,6 +379,7 @@ export default function App() {
             <OwnerDashboard
               key={`owner-${workspaceOwnerId ?? currentUser.uid}`}
               uid={workspaceOwnerId ?? currentUser.uid}
+              isStaff={(workspaceOwnerId ?? currentUser.uid) !== currentUser.uid}
               userEmail={currentUser.email}
               userName={currentUser.displayName}
               onLogout={handleLogout}

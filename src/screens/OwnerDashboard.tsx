@@ -47,6 +47,8 @@ export type ActivePage =
 
 interface OwnerDashboardProps {
   uid: string;
+  /** Signed in as staff of this owner's property, not the owner. */
+  isStaff?: boolean;
   onLogout?: () => void;
   userEmail?: string;
   userName?: string;
@@ -373,9 +375,9 @@ function OwnerDashboardContent({ onLogout }: { onLogout?: () => void }) {
   );
 }
 
-export default function OwnerDashboard({ uid, onLogout, userEmail, userName }: OwnerDashboardProps) {
+export default function OwnerDashboard({ uid, isStaff = false, onLogout, userEmail, userName }: OwnerDashboardProps) {
   return (
-    <AppDataProvider uid={uid} userEmail={userEmail} userName={userName}>
+    <AppDataProvider uid={uid} isStaff={isStaff} userEmail={userEmail} userName={userName}>
       <OwnerDashboardContent onLogout={onLogout} />
     </AppDataProvider>
   );

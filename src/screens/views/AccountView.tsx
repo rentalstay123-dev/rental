@@ -100,7 +100,7 @@ function ProfileModalSheet({
 }
 
 export default function ProfileView({ onBack, onLogout, userEmail, userName }: ProfileViewProps) {
-  const { profile, isInitialLoading, updateProfile: saveProfileToDb, refreshWorkspace } = useAppData();
+  const { profile, isInitialLoading, isStaff, updateProfile: saveProfileToDb, refreshWorkspace } = useAppData();
 
   const fullName = profile.fullName || userName || 'Property Owner';
   const email = profile.email || userEmail || '';
@@ -340,28 +340,32 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
                   </Text>
                 </View>
 
-                <TouchableOpacity
-                  style={styles.editIconButton}
-                  activeOpacity={0.75}
-                  onPress={openEditProfileModal}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit profile details"
-                >
-                  <Feather name="edit-2" size={Typography.iconSize.sm} color={Palette.primary} />
-                </TouchableOpacity>
+                {!isStaff ? (
+                  <TouchableOpacity
+                    style={styles.editIconButton}
+                    activeOpacity={0.75}
+                    onPress={openEditProfileModal}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit profile details"
+                  >
+                    <Feather name="edit-2" size={Typography.iconSize.sm} color={Palette.primary} />
+                  </TouchableOpacity>
+                ) : null}
               </View>
 
               {/* Personal Details Card */}
               <View style={styles.sectionCard}>
                 <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeader}>PERSONAL DETAILS</Text>
-                  <TouchableOpacity
-                    onPress={openEditProfileModal}
-                    activeOpacity={0.7}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={styles.sectionActionText}>Edit</Text>
-                  </TouchableOpacity>
+                  <Text style={styles.sectionHeader}>{isStaff ? 'OWNER DETAILS' : 'PERSONAL DETAILS'}</Text>
+                  {!isStaff ? (
+                    <TouchableOpacity
+                      onPress={openEditProfileModal}
+                      activeOpacity={0.7}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={styles.sectionActionText}>Edit</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
 
                 {personalRows.map((row, index) => (
@@ -384,14 +388,19 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
               <View style={styles.sectionCard}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeader}>PAYOUT BANK ACCOUNT</Text>
-                  <TouchableOpacity
-                    onPress={openEditBankModal}
-                    activeOpacity={0.7}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={styles.sectionActionText}>Update</Text>
-                  </TouchableOpacity>
+                  {!isStaff ? (
+                    <TouchableOpacity
+                      onPress={openEditBankModal}
+                      activeOpacity={0.7}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={styles.sectionActionText}>Update</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
+                {isStaff ? (
+                  <Text style={styles.bankIfsc}>Only the owner can change these details.</Text>
+                ) : null}
 
                 <View style={styles.bankRow}>
                   <View style={styles.iconTile}>

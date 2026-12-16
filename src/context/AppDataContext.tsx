@@ -123,6 +123,8 @@ interface AppDataContextValue {
   staff: StaffMember[];
   dashboardMetrics: DashboardMetrics;
   isInitialLoading: boolean;
+  /** Staff of the property: payment details and staff records are owner-only. */
+  isStaff: boolean;
   syncError: string | null;
   dismissSyncError: () => void;
   refreshWorkspace: () => Promise<void>;
@@ -161,6 +163,7 @@ const AppDataContext = createContext<AppDataContextValue | null>(null);
 
 interface AppDataProviderProps {
   uid: string;
+  isStaff?: boolean;
   userEmail?: string;
   userName?: string;
   children: React.ReactNode;
@@ -184,7 +187,7 @@ function nextUniqueId(prefix: string, ts: number = Date.now()): string {
   return `${prefix}-${ts}-${nextClientSeq}`;
 }
 
-export function AppDataProvider({ uid, userEmail, userName, children }: AppDataProviderProps) {
+export function AppDataProvider({ uid, isStaff = false, userEmail, userName, children }: AppDataProviderProps) {
   const [profile, setProfile] = useState<OwnerProfile>(() => ({
     ...DEFAULT_OWNER_PROFILE,
     email: userEmail || DEFAULT_OWNER_PROFILE.email,
@@ -1148,6 +1151,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       staff,
       dashboardMetrics,
       isInitialLoading,
+      isStaff,
       syncError,
       dismissSyncError,
       refreshWorkspace,
@@ -1190,6 +1194,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       staff,
       dashboardMetrics,
       isInitialLoading,
+      isStaff,
       syncError,
       dismissSyncError,
       refreshWorkspace,

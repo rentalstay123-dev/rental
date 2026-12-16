@@ -101,6 +101,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
     removeStaff,
     payStaffSalary,
     refreshWorkspace,
+    isStaff,
   } = useAppData();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -494,6 +495,8 @@ export default function StaffView({ onBack }: StaffViewProps) {
           ) : (
             <>
           {/* Add Staff Action Row - matching Accounts / Reports / Requests */}
+          {/* Adding staff, salaries and edits are for the owner only. */}
+          {!isStaff ? (
           <View style={styles.addActionRow}>
             <TouchableOpacity
               style={styles.addButton}
@@ -504,6 +507,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
               <Text style={styles.addButtonText}>Add Staff</Text>
             </TouchableOpacity>
           </View>
+          ) : null}
 
           {/* Inline Notice Banner */}
           {notice ? (
@@ -664,14 +668,16 @@ export default function StaffView({ onBack }: StaffViewProps) {
                 Add security guards, housekeeping, caretakers, and maintenance
                 staff to track shifts, contacts, and monthly salary expenses.
               </Text>
-              <View style={styles.emptyActions}>
-                <TouchableOpacity
-                  style={styles.emptyPrimaryBtn}
-                  onPress={openAddModal}
-                >
-                  <Text style={styles.emptyPrimaryBtnText}>Add Staff Member</Text>
-                </TouchableOpacity>
-              </View>
+              {!isStaff ? (
+                <View style={styles.emptyActions}>
+                  <TouchableOpacity
+                    style={styles.emptyPrimaryBtn}
+                    onPress={openAddModal}
+                  >
+                    <Text style={styles.emptyPrimaryBtnText}>Add Staff Member</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
             </View>
           ) : filteredStaff.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -794,6 +800,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
                         <Text style={styles.secondaryActionText}>WhatsApp</Text>
                       </TouchableOpacity>
 
+                      {!isStaff ? (
                       <TouchableOpacity
                         style={styles.paySalaryChip}
                         onPress={() => openPayModal(member)}
@@ -805,7 +812,9 @@ export default function StaffView({ onBack }: StaffViewProps) {
                         />
                         <Text style={styles.paySalaryChipText}>Pay Salary</Text>
                       </TouchableOpacity>
+                      ) : null}
 
+                      {!isStaff ? (
                       <View style={styles.iconActionsGroup}>
                         <TouchableOpacity
                           style={styles.iconActionBtn}
@@ -832,6 +841,7 @@ export default function StaffView({ onBack }: StaffViewProps) {
                           />
                         </TouchableOpacity>
                       </View>
+                      ) : null}
                     </View>
                   </View>
                 );

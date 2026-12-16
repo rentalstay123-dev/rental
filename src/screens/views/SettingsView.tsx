@@ -123,6 +123,7 @@ export default function SettingsView({
     updateSettingsAndRooms,
     clearAllWorkspaceData,
     refreshWorkspace,
+    isStaff,
   } = useAppData();
 
   const rooms = propRooms ?? ctxRooms ?? INITIAL_ROOMS;
@@ -1483,7 +1484,8 @@ export default function SettingsView({
                 </View>
               </View>
 
-              {/* Workspace Data Management */}
+              {/* Workspace Data Management (owner only: it wipes the whole property) */}
+              {!isStaff ? (
               <View style={styles.card}>
                 <Text style={styles.sectionHeader}>WORKSPACE DATA</Text>
 
@@ -1512,6 +1514,7 @@ export default function SettingsView({
                   <Feather name="trash-2" size={Typography.iconSize.sm} color={Palette.status.overdue.text} />
                 </TouchableOpacity>
               </View>
+              ) : null}
             </>
           )}
         </View>
