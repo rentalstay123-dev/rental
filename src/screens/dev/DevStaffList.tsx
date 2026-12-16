@@ -11,15 +11,7 @@ import { formatRupeeAmount, formatShortDate, toIsoDate } from '../../utils/finan
 import { useDevPortal } from './DevPortalContext';
 import DevCredentialsModal from './DevCredentialsModal';
 import { DevStaffFormBody } from './DevStaffForm';
-import {
-  DevBadge,
-  DevButton,
-  DevCard,
-  DevFormModal,
-  DevPageHeader,
-  DevSkeletonList,
-  DevToastBanner,
-} from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevFormModal, DevPageHeader, DevSkeletonList, DevToastBanner, plural } from './DevUiPrimitives';
 
 function buildSalaryArtifacts(member: StaffMember, dateStr: string) {
   const now = Date.now();
@@ -148,13 +140,13 @@ export default function DevStaffList({ embedded = false }: { embedded?: boolean 
       {!embedded ? (
         <DevPageHeader
           title="Staff Directory"
-          subtitle={`${filtered.length} staff members`}
+          subtitle={plural(filtered.length, 'staff member')}
           onBack={goBack}
           rightAction={headerActions}
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{filtered.length} staff members</Text>
+          <Text style={styles.embeddedTitle}>{plural(filtered.length, 'staff member')}</Text>
           {headerActions}
         </View>
       )}

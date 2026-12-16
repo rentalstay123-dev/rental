@@ -10,14 +10,7 @@ import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import type { RoomDepositOverride } from '../../types/appData';
 import { formatRupeeAmount, formatShortDate, parseRupeeAmount } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
-import {
-  DevBadge,
-  DevButton,
-  DevCard,
-  DevPageHeader,
-  DevSkeletonList,
-  DevToastBanner,
-} from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevPageHeader, DevSkeletonList, DevToastBanner, plural } from './DevUiPrimitives';
 
 export default function DevDepositList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
@@ -141,7 +134,7 @@ export default function DevDepositList({ embedded = false }: { embedded?: boolea
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{entries.length} deposits</Text>
+          <Text style={styles.embeddedTitle}>{plural(entries.length, 'deposit')}</Text>
           {headerActions}
         </View>
       )}

@@ -30,6 +30,7 @@ import {
   DevSkeletonList,
   DevToastBanner,
   DevTypedConfirmModal,
+  plural,
 } from './DevUiPrimitives';
 
 export default function DevTenantList() {
@@ -40,6 +41,7 @@ export default function DevTenantList() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
   const [pendingBulkAction, setPendingBulkAction] = useState<'active' | 'suspended' | 'archived' | null>(null);
   const [createModal, setCreateModal] = useState(false);
   const [ownerCreds, setOwnerCreds] = useState<CredentialsResult | null>(null);
@@ -175,10 +177,23 @@ export default function DevTenantList() {
             onPress={() => setStatusFilter(s)}
           >
             <Text style={[styles.chipText, statusFilter === s && styles.chipTextActive]}>
-              {s.toUpperCase()}
+              {s === 'all' ? 'All' : s === 'active' ? 'Active' : 'Inactive'}
             </Text>
           </TouchableOpacity>
         ))}
+        {isPlatformAdmin ? (
+          <TouchableOpacity
+            style={[styles.chip, selectMode && styles.chipActive]}
+            onPress={() => {
+              setSelectMode((v) => !v);
+              setSelectedIds(new Set());
+            }}
+          >
+            <Text style={[styles.chipText, selectMode && styles.chipTextActive]}>
+              {selectMode ? 'Done selecting' : 'Select several'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
 
       {isPlatformAdmin && selectedIds.size > 0 ? (
@@ -204,8 +219,19 @@ export default function DevTenantList() {
             const isSelected = selectedIds.has(item.id);
             return (
               <DevCard>
-                <View style={styles.rowTop}>
-                  {isPlatformAdmin ? (
+                <TouchableOpacity
+                  style={styles.rowTop}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    if (selectMode) {
+                      toggleSelect(item.id);
+                      return;
+                    }
+                    setActiveTenant(item);
+                    navigate('TenantDetail', { tenantId: item.id });
+                  }}
+                >
+                  {isPlatformAdmin && selectMode ? (
                     <TouchableOpacity onPress={() => toggleSelect(item.id)} style={styles.checkbox}>
                       <Feather
                         name={isSelected ? 'check-square' : 'square'}
@@ -214,21 +240,15 @@ export default function DevTenantList() {
                       />
                     </TouchableOpacity>
                   ) : null}
-                  <TouchableOpacity
-                    style={{ flex: 1 }}
-                    onPress={() => {
-                      setActiveTenant(item);
-                      navigate('TenantDetail', { tenantId: item.id });
-                    }}
-                  >
+                  <View style={styles.avatar}>
+                    <Feather name="home" size={16} color={Palette.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.name}>{item.name}</Text>
                     <Text style={styles.slug}>
-                      /{item.slug} · {counts.users} users · {counts.rooms} rooms
+                      {plural(counts.rooms, 'room')} · {plural(counts.users, 'user')}
                     </Text>
-                    <Text style={styles.date}>
-                      Created {new Date(item.created_at).toLocaleDateString()}
-                    </Text>
-                  </TouchableOpacity>
+                  </View>
                   <DevBadge
                     label={item.status}
                     tone={
@@ -239,7 +259,10 @@ export default function DevTenantList() {
                         : 'danger'
                     }
                   />
-                </View>
+                  {!selectMode ? (
+                    <Feather name="chevron-right" size={18} color={Palette.textMuted} />
+                  ) : null}
+                </TouchableOpacity>
               </DevCard>
             );
           }}
@@ -344,6 +367,14 @@ const styles = StyleSheet.create({
   bulkActions: { flexDirection: 'row', gap: 6 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   checkbox: { padding: 4 },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.iconBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   name: { fontSize: Typography.fontSize.md, fontWeight: '800', color: Palette.text },
   slug: { fontSize: Typography.fontSize.sm, color: Palette.textMuted, marginTop: 2 },
   date: { fontSize: Typography.fontSize.xs, color: Palette.textMuted, marginTop: 2 },

@@ -18,15 +18,7 @@ import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import type { TransactionItem } from '../../types/appData';
 import { serializeCsv } from '../../utils/importExport';
 import { useDevPortal } from './DevPortalContext';
-import {
-  DevBadge,
-  DevButton,
-  DevCard,
-  DevPageHeader,
-  DevSkeletonList,
-  DevToastBanner,
-  DevTypedConfirmModal,
-} from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevPageHeader, DevSkeletonList, DevToastBanner, DevTypedConfirmModal, plural } from './DevUiPrimitives';
 
 export default function DevTransactionList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, setActiveTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
@@ -155,7 +147,7 @@ export default function DevTransactionList({ embedded = false }: { embedded?: bo
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{filtered.length} transactions</Text>
+          <Text style={styles.embeddedTitle}>{plural(filtered.length, 'transaction')}</Text>
           {headerActions}
         </View>
       )}
@@ -165,14 +157,14 @@ export default function DevTransactionList({ embedded = false }: { embedded?: bo
       <View style={styles.filterInputs}>
         <TextInput
           style={[styles.input, { flex: 1 }]}
-          placeholder="Search title/category..."
+          placeholder="Search..."
           placeholderTextColor={Palette.textMuted}
           value={search}
           onChangeText={setSearch}
         />
         <TextInput
-          style={[styles.input, { width: 120 }]}
-          placeholder="From YYYY-MM"
+          style={[styles.input, { width: 150 }]}
+          placeholder="From (2026-12)"
           placeholderTextColor={Palette.textMuted}
           value={dateFrom}
           onChangeText={setDateFrom}
@@ -187,7 +179,7 @@ export default function DevTransactionList({ embedded = false }: { embedded?: bo
             onPress={() => setKindFilter(k)}
           >
             <Text style={[styles.chipText, kindFilter === k && styles.chipTextActive]}>
-              {k.toUpperCase()}
+              {k === 'all' ? 'All' : k === 'income' ? 'Income' : 'Expenses'}
             </Text>
           </TouchableOpacity>
         ))}
@@ -233,7 +225,7 @@ export default function DevTransactionList({ embedded = false }: { embedded?: bo
                       {item.kind === 'income' ? '+' : '-'}
                       {item.amount}
                     </Text>
-                    <DevBadge label={isArchived ? 'Archived' : item.kind} tone={isArchived ? 'warn' : 'default'} />
+                    {isArchived ? <DevBadge label="Archived" tone="warn" /> : null}
                   </View>
                 </View>
                 {canWriteOps && !isArchived ? (

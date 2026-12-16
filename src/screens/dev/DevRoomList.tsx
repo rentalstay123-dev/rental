@@ -21,16 +21,7 @@ import type { RoomItem } from '../../types/appData';
 import { formatRupeeAmount, parseRupeeAmount, sortRoomsByNumber } from '../../utils/finance';
 import { useDevPortal } from './DevPortalContext';
 import { DevRoomFormBody } from './DevRoomForm';
-import {
-  DevBadge,
-  DevButton,
-  DevCard,
-  DevFormModal,
-  DevPageHeader,
-  DevSkeletonList,
-  DevToastBanner,
-  DevTypedConfirmModal,
-} from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevFormModal, DevPageHeader, DevSkeletonList, DevToastBanner, DevTypedConfirmModal, plural } from './DevUiPrimitives';
 
 export default function DevRoomList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, session, navigate, goBack, canWriteOps } = useDevPortal();
@@ -187,13 +178,13 @@ export default function DevRoomList({ embedded = false }: { embedded?: boolean }
       {!embedded ? (
         <DevPageHeader
           title="Rooms"
-          subtitle={`${filtered.length} rooms`}
+          subtitle={plural(filtered.length, 'room')}
           onBack={goBack}
           rightAction={headerActions}
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{filtered.length} rooms</Text>
+          <Text style={styles.embeddedTitle}>{plural(filtered.length, 'room')}</Text>
           {headerActions}
         </View>
       )}

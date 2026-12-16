@@ -134,16 +134,24 @@ export function DevButton({
   disabled?: boolean;
   small?: boolean;
 }) {
+  // Small danger buttons sit on list cards: keep them quiet (soft red) so every
+  // card isn't shouting; full-size danger buttons (confirm dialogs) stay solid.
+  const softDanger = variant === 'danger' && small;
   const bg =
     variant === 'primary'
       ? Palette.primary
+      : softDanger
+      ? Palette.status.overdue.bg
       : variant === 'danger'
       ? Palette.status.overdue.text
       : variant === 'secondary'
       ? Palette.iconBg
       : 'transparent';
-  const fg =
-    variant === 'primary' || variant === 'danger' ? Palette.onPrimary : Palette.primary;
+  const fg = softDanger
+    ? Palette.status.overdue.text
+    : variant === 'primary' || variant === 'danger'
+    ? Palette.onPrimary
+    : Palette.primary;
 
   return (
     <TouchableOpacity
@@ -488,3 +496,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
 });
+
+/** "1 room", "2 rooms". */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}

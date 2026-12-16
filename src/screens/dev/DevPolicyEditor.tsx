@@ -10,7 +10,7 @@ import {
 import type { OwnerWorkspaceRow } from '../../services/supabaseService';
 import type { PropertyRule } from '../../types/appData';
 import { useDevPortal } from './DevPortalContext';
-import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
+import { DevButton, DevCard, DevPageHeader, DevToastBanner, plural } from './DevUiPrimitives';
 
 const DEFAULT_RULE_TITLE = 'Property Notice & Guidelines';
 const DEFAULT_RULE_SUMMARY = 'Attached photo notice';
@@ -19,6 +19,7 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
   const { activeTenant, session, goBack, canWriteOps } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [rules, setRules] = useState<PropertyRule[]>([]);
+  const [brokenImages, setBrokenImages] = useState<Set<string>>(new Set());
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
@@ -144,14 +145,14 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{rules.length} rules</Text>
+          <Text style={styles.embeddedTitle}>{plural(rules.length, 'rule')}</Text>
         </View>
       )}
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />
 
       {canWriteOps ? (
         <DevCard>
-          <Text style={styles.label}>Add Rule Image *</Text>
+          <Text style={styles.label}>Add a rules notice (image residents will see)</Text>
           {imageUri ? (
             <View style={styles.previewBox}>
               <Image source={{ uri: imageUri }} style={styles.previewImg} resizeMode="cover" />
@@ -162,8 +163,8 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
             </View>
           ) : (
             <TouchableOpacity style={styles.dropZone} onPress={() => void handlePickRuleImage()} activeOpacity={0.7}>
-              <Text style={styles.dropTitle}>Upload Rules Image</Text>
-              <Text style={styles.dropSub}>JPG or PNG notice shown to residents</Text>
+              <Text style={styles.dropTitle}>Choose image</Text>
+              <Text style={styles.dropSub}>JPG or PNG</Text>
             </TouchableOpacity>
           )}
         </DevCard>
@@ -176,19 +177,21 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
           <DevCard key={r.id}>
             <View style={styles.ruleTop}>
               <View style={{ flex: 1 }}>
-                <View style={styles.badgeRow}>
-                  <DevBadge label={r.category || 'General'} />
-                  {r.enforcementLevel ? <DevBadge label={r.enforcementLevel} /> : null}
-                </View>
-                {showTitle ? <Text style={styles.ruleTitle}>{r.title}</Text> : null}
+                <Text style={styles.ruleTitle}>{showTitle ? r.title : 'House rules notice'}</Text>
                 {showSummary ? <Text style={styles.ruleSummary}>{r.summary}</Text> : null}
               </View>
               {canWriteOps ? (
                 <DevButton label="Remove" small variant="danger" onPress={() => void handleRemoveRule(r.id)} />
               ) : null}
             </View>
-            {r.imageUri ? (
-              <Image source={{ uri: r.imageUri }} style={styles.ruleImg} resizeMode="cover" />
+            {r.imageUri && !brokenImages.has(r.id) ? (
+              <Image
+                source={{ uri: r.imageUri }}
+                style={styles.ruleImg}
+                resizeMode="cover"
+                // A notice whose image can't load shouldn't leave a big blank box.
+                onError={() => setBrokenImages((prev) => new Set(prev).add(r.id))}
+              />
             ) : null}
           </DevCard>
         );
@@ -223,7 +226,7 @@ const styles = StyleSheet.create({
   previewImg: { width: '100%', height: 160, borderRadius: Radius.sm },
   previewActions: { flexDirection: 'row', gap: 8 },
   badgeRow: { flexDirection: 'row', gap: 6, marginBottom: 6, flexWrap: 'wrap' },
-  ruleTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  ruleTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   ruleTitle: { fontSize: Typography.fontSize.md, fontWeight: '700', color: Palette.text },
   ruleSummary: { fontSize: Typography.fontSize.sm, color: Palette.textMuted, marginTop: 2 },
   ruleImg: { width: '100%', height: 160, borderRadius: Radius.sm, marginTop: 10 },

@@ -21,15 +21,7 @@ import {
 import { useDevPortal } from './DevPortalContext';
 import DevCredentialsModal from './DevCredentialsModal';
 import { DevMemberFormBody } from './DevMemberForm';
-import {
-  DevBadge,
-  DevButton,
-  DevCard,
-  DevFormModal,
-  DevPageHeader,
-  DevSkeletonList,
-  DevToastBanner,
-} from './DevUiPrimitives';
+import { DevBadge, DevButton, DevCard, DevFormModal, DevPageHeader, DevSkeletonList, DevToastBanner, plural } from './DevUiPrimitives';
 
 export default function DevMemberList({ embedded = false }: { embedded?: boolean }) {
   const { activeTenant, session, navigate, goBack, canWriteOps, isPlatformAdmin } = useDevPortal();
@@ -197,13 +189,13 @@ export default function DevMemberList({ embedded = false }: { embedded?: boolean
       {!embedded ? (
         <DevPageHeader
           title="Members & Residents"
-          subtitle={`${filtered.length} residents`}
+          subtitle={plural(filtered.length, 'resident')}
           onBack={goBack}
           rightAction={headerActions}
         />
       ) : (
         <View style={styles.embeddedBar}>
-          <Text style={styles.embeddedTitle}>{filtered.length} residents</Text>
+          <Text style={styles.embeddedTitle}>{plural(filtered.length, 'resident')}</Text>
           {headerActions}
         </View>
       )}
