@@ -220,10 +220,15 @@ export function applyRentCycles(
   today: Date,
   rentCycleDay?: string
 ): { room: RoomItem; meta: RoomRentMeta | undefined; changed: boolean } {
+  const currentKey = currentRentCycleKey(today, rentCycleDay);
   if ((room.status || '').trim().toLowerCase() === 'vacant') {
+    // Empty months are never charged: keep the record stamped up to the current
+    // cycle, so whoever moves in later isn't billed for the months it stood empty.
+    if (meta && meta.lastChargedCycle && meta.lastChargedCycle < currentKey) {
+      return { room, meta: { ...meta, lastChargedCycle: currentKey }, changed: true };
+    }
     return { room, meta, changed: false };
   }
-  const currentKey = currentRentCycleKey(today, rentCycleDay);
   let nextRoom = room;
   let nextMeta: RoomRentMeta;
   let changed = false;

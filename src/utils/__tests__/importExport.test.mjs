@@ -426,5 +426,16 @@ test('rent falls due on the rent day, advance first, Overdue after grace', () =>
   assert.equal(paidList[0].dueDate, '01 Jan 2027');
   // Vacant rooms are never charged.
   const vacant = applyRentCycles({ ...room, status: 'Vacant' }, first.meta, new Date(2027, 2, 1), '1st of every month');
-  assert.equal(vacant.changed, false);
+  // Empty months are skipped: the record is stamped to March but nothing is charged.
+  assert.equal(vacant.meta.lastChargedCycle, '2027-03');
+  assert.equal(vacant.room.pendingBalance, '₹0');
+  assert.equal(vacant.meta.currentStatus, first.meta.currentStatus);
+  const vacantAgain = applyRentCycles({ ...room, status: 'Vacant' }, vacant.meta, new Date(2027, 2, 20), '1st of every month');
+  assert.equal(vacantAgain.changed, false);
+  // Someone moves in during March: charged from April only, never Jan-Mar.
+  const april = applyRentCycles(room, vacant.meta, new Date(2027, 3, 1), '1st of every month');
+  assert.equal(april.meta.lastChargedCycle, '2027-04');
+  assert.equal(april.meta.currentStatus, 'Due');
+  // Only April is due: nothing from the empty months was carried into the balance.
+  assert.equal(april.room.pendingBalance, '₹0');
 });
