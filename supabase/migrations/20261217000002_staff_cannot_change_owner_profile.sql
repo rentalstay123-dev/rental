@@ -12,7 +12,7 @@ set search_path = ''
 as $$
 begin
   if auth.uid() is not null
-     and auth.uid() is distinct from old.user_id
+     and auth.uid()::text is distinct from old.user_id::text
      and (select private.current_user_role()) in ('tenant_operator', 'support', 'billing') then
     new.profile := old.profile;
     new.staff := old.staff;
