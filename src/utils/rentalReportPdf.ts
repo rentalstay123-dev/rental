@@ -22,6 +22,8 @@ export interface ReportPeriodData {
   pendingText: string;
   chartIncomeK: number;
   chartExpenseK: number;
+  /** Income received per room in the period: keys `id:<roomId>` or `no:<room number>`. */
+  roomIncome?: Record<string, number>;
 }
 
 export interface ReportRoomRow {
@@ -56,7 +58,8 @@ export function buildOccupancyStats(rooms: RoomItem[]): ReportOccupancyStats {
 
 export function buildReportRoomRows(
   rooms: RoomItem[],
-  rentList?: ResolvedRoomRent[]
+  rentList?: ResolvedRoomRent[],
+  roomIncome?: Record<string, number>
 ): ReportRoomRow[] {
   const rentById = new Map((rentList ?? []).map((item) => [item.id, item]));
   return rooms.slice(0, 12).map((r) => {
@@ -70,10 +73,25 @@ export function buildReportRoomRows(
       room: r.roomNumber,
       tenant: isVacant ? 'Vacant Unit' : rentEntry?.tenantName || r.members[0]?.name || 'Resident',
       rentDue: cleanRent,
-      received: isVacant || isDue ? 'Rs. 0' : cleanRent,
+      // What was really paid for this room in the report period (not just the rent figure).
+      received: roomIncome
+        ? `Rs. ${(
+            (roomIncome[`id:${r.id}`] ?? 0) +
+            (roomIncome[`no:${r.roomNumber.trim().toLowerCase()}`] ?? 0)
+          ).toLocaleString('en-IN')}`
+        : isVacant || isDue
+          ? 'Rs. 0'
+          : cleanRent,
       status: isVacant ? 'Vacant' : isDue ? 'Pending' : 'Paid',
     };
   });
+}
+
+/** Rent received as a share of total income (not the profit margin). */
+function rentSharePct(data: ReportPeriodData): string {
+  const num = (v: string) => Number(String(v).replace(/[^0-9.-]/g, '')) || 0;
+  const total = num(data.totalInflow);
+  return total > 0 ? `${((num(data.rentRevenue) / total) * 100).toFixed(1)}%` : '0.0%';
 }
 
 function toPdfCurrency(val: string): string {
@@ -216,13 +234,13 @@ export function buildRentalIncomeHtmlReport(
       </div>
 
       <h2>1. Executive Summary</h2>
-      <p>This report summarises ${escapeHtml(cadence.toLowerCase())} rental performance for ${escapeHtml(data.fullTitle)} (till ${escapeHtml(data.asOfDate)}). It covers occupancy, rent billed, payments received, expenses and room accounts.</p>
+      <p>This report summarises ${escapeHtml(cadence.toLowerCase())} rental performance for ${escapeHtml(data.fullTitle)} (till ${escapeHtml(data.asOfDate)}). It covers occupancy, income received, expenses and room accounts.</p>
 
       <div class="kpi-grid">
         <div class="kpi-cell"><div class="kpi-label">TOTAL ROOMS</div><div class="kpi-val">${occupancy.totalRooms}</div></div>
         <div class="kpi-cell"><div class="kpi-label">OCCUPIED ROOMS</div><div class="kpi-val">${occupancy.occupiedRooms}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">RENT BILLED</div><div class="kpi-val">${escapeHtml(billedStr)}</div></div>
-        <div class="kpi-cell"><div class="kpi-label">RENT COLLECTED</div><div class="kpi-val">${escapeHtml(collectedStr)}</div></div>
+        <div class="kpi-cell"><div class="kpi-label">TOTAL INCOME</div><div class="kpi-val">${escapeHtml(billedStr)}</div></div>
+        <div class="kpi-cell"><div class="kpi-label">RENT RECEIVED</div><div class="kpi-val">${escapeHtml(collectedStr)}</div></div>
       </div>
 
       <h2>2. Rent Collection Summary</h2>
@@ -232,8 +250,8 @@ export function buildRentalIncomeHtmlReport(
           <tr><th>Description</th><th class="num">Amount</th><th class="num">Share</th></tr>
         </thead>
         <tbody>
-          <tr><td>Total rent billed / inflow</td><td class="num">${escapeHtml(billedStr)}</td><td class="num">100.0%</td></tr>
-          <tr><td>Rent collected</td><td class="num">${escapeHtml(collectedStr)}</td><td class="num">${escapeHtml(data.profitMargin)}</td></tr>
+          <tr><td>Total income</td><td class="num">${escapeHtml(billedStr)}</td><td class="num">100.0%</td></tr>
+          <tr><td>Rent received</td><td class="num">${escapeHtml(collectedStr)}</td><td class="num">${escapeHtml(rentSharePct(data))}</td></tr>
           <tr><td>Operating expenses</td><td class="num">${escapeHtml(outflowStr)}</td><td class="num">Outflow</td></tr>
           <tr class="total-row"><td>Net operating profit</td><td class="num">${escapeHtml(netProfitStr)}</td><td class="num">${escapeHtml(data.profitMargin)}</td></tr>
         </tbody>
@@ -404,7 +422,7 @@ export function buildRentalIncomePdfBytes(
     0.3
   );
   p1.text(
-    'It covers occupancy, rent billed, payments received, expenses and room accounts.',
+    'It covers occupancy, income received, expenses and room accounts.',
     42,
     138,
     9.5,
@@ -427,8 +445,8 @@ export function buildRentalIncomePdfBytes(
   const kpis = [
     { label: 'TOTAL ROOMS', val: String(occupancy.totalRooms) },
     { label: 'OCCUPIED ROOMS', val: String(occupancy.occupiedRooms) },
-    { label: 'RENT BILLED', val: toPdfCurrency(data.totalInflow) },
-    { label: 'RENT COLLECTED', val: toPdfCurrency(data.rentRevenue) },
+    { label: 'TOTAL INCOME', val: toPdfCurrency(data.totalInflow) },
+    { label: 'RENT RECEIVED', val: toPdfCurrency(data.rentRevenue) },
   ];
   kpis.forEach((k, idx) => {
     const cx = 42 + colW * idx + 10;
@@ -457,8 +475,8 @@ export function buildRentalIncomePdfBytes(
   ty += 21;
 
   const summaryRows = [
-    { desc: 'Total rent billed / inflow', amt: data.totalInflow, share: '100.0%', bold: false },
-    { desc: 'Rent collected', amt: data.rentRevenue, share: data.profitMargin, bold: false },
+    { desc: 'Total income', amt: data.totalInflow, share: '100.0%', bold: false },
+    { desc: 'Rent received', amt: data.rentRevenue, share: rentSharePct(data), bold: false },
     { desc: 'Operating expenses', amt: data.totalOutflow, share: 'Outflow', bold: false },
     { desc: 'Net operating profit', amt: data.netProfit, share: data.profitMargin, bold: true },
   ];

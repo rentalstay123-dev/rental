@@ -85,7 +85,6 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
 
   const sourceRooms = propRooms ?? contextRooms;
   const occupancyStats = buildOccupancyStats(sourceRooms);
-  const roomRows = buildReportRoomRows(sourceRooms, rentList);
 
   const [cadence, setCadence] = useState<ReportCadence>('Monthly');
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>('');
@@ -147,6 +146,8 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
     const targetPeriod =
       targetCadence === cadence ? activePeriod : targetList[targetList.length - 1];
     const safeName = targetPeriod.id.replace(/[^a-z0-9-_]/gi, '_');
+    // Room table shows what each room actually paid in the exported period.
+    const periodRoomRows = buildReportRoomRows(sourceRooms, rentList, targetPeriod.roomIncome);
     const pdfFileName = `Rentit_Rental_Income_Report_${targetCadence}_${safeName}.pdf`;
 
     try {
@@ -154,7 +155,7 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
         const pdfBytes = buildRentalIncomePdfBytes(
           targetCadence,
           targetPeriod,
-          roomRows,
+          periodRoomRows,
           occupancyStats
         );
         const downloaded = triggerWebFileDownload(
@@ -168,7 +169,7 @@ export default function ReportsView({ onBack, rooms: propRooms }: ReportsViewPro
       const html = buildRentalIncomeHtmlReport(
         targetCadence,
         targetPeriod,
-        roomRows,
+        periodRoomRows,
         occupancyStats
       );
       const { uri } = await Print.printToFileAsync({ html });

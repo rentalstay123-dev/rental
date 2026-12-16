@@ -473,9 +473,15 @@ function aggregateTransactionsIntoPeriod(
   let utilitiesExpense = 0;
   let staffExpense = 0;
 
+  // Money actually received per room in this period (by room id, and by the room
+  // number in titles like "Room rent (Room A101)"), for the report's room table.
+  const roomIncome: Record<string, number> = {};
   for (const tx of txs) {
     const amt = getTransactionAmount(tx);
     if ((tx.kind || '').toLowerCase() === 'income') {
+      const titleRoom = /\(([^)]+)\)\s*$/.exec(tx.title || '')?.[1]?.trim().toLowerCase();
+      if (tx.roomId) roomIncome[`id:${tx.roomId}`] = (roomIncome[`id:${tx.roomId}`] ?? 0) + amt;
+      else if (titleRoom) roomIncome[`no:${titleRoom}`] = (roomIncome[`no:${titleRoom}`] ?? 0) + amt;
       if (isRentIncome(tx)) {
         rentRevenue += amt;
       } else {
@@ -524,6 +530,7 @@ function aggregateTransactionsIntoPeriod(
     pendingText: formatRupeeAmount(pendingAmountNum),
     chartIncomeK: Number((totalInflow / 1000).toFixed(1)),
     chartExpenseK: Number((totalOutflow / 1000).toFixed(1)),
+    roomIncome,
   };
 }
 

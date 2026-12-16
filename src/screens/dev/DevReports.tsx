@@ -93,7 +93,7 @@ export default function DevReports() {
     setExporting(true);
     try {
       const activePeriod = monthlyReports[monthlyReports.length - 1];
-      const roomRows = buildReportRoomRows(rooms, rentList);
+      const roomRows = buildReportRoomRows(rooms, rentList, activePeriod.roomIncome);
       if (Platform.OS === 'web') {
         const bytes = buildRentalIncomePdfBytes('Monthly', activePeriod, roomRows, occupancy);
         const env = globalThis as unknown as {
