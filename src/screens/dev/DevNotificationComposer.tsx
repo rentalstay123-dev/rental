@@ -140,8 +140,8 @@ export default function DevNotificationComposer() {
       keyboardDismissMode="on-drag"
     >
       <DevPageHeader
-        title="Notification Composer"
-        subtitle="Broadcast to all or selected residents"
+        title="Send notice"
+        subtitle={activeTenant ? `To residents of ${activeTenant.name}` : 'Open a property first, from Properties'}
         onBack={goBack}
       />
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />

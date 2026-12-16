@@ -14,9 +14,6 @@ interface DevSidebarProps {
   onSelect: (page: DevPortalPage) => void;
   onExit: () => void;
   roleLabel: string;
-  tenantLabel: string | null;
-  tenantSwitcher?: boolean;
-  onTenantPress?: () => void;
 }
 
 export default function DevSidebar({
@@ -25,9 +22,6 @@ export default function DevSidebar({
   onSelect,
   onExit,
   roleLabel,
-  tenantLabel,
-  tenantSwitcher,
-  onTenantPress,
 }: DevSidebarProps) {
   const insets = useSafeAreaInsets();
 
@@ -44,20 +38,6 @@ export default function DevSidebar({
           </View>
         </View>
 
-        <TouchableOpacity
-          style={styles.tenantChip}
-          onPress={onTenantPress}
-          disabled={!tenantSwitcher || !onTenantPress}
-          activeOpacity={0.8}
-        >
-          <Feather name="layers" size={12} color={Palette.onPrimary} />
-          <Text style={styles.tenantChipText} numberOfLines={1}>
-            {tenantLabel ?? 'All properties'}
-          </Text>
-          {tenantSwitcher ? (
-            <Feather name="chevron-down" size={12} color={Palette.onPrimary} />
-          ) : null}
-        </TouchableOpacity>
       </View>
 
       <ScrollView

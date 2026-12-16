@@ -228,13 +228,6 @@ export default function DevPortalNavigator({
   }
 
   if (isLaptop) {
-    const tenantLabel = activeTenant
-      ? activeTenant.name
-      : isPlatformAdmin
-      ? 'All properties'
-      : session.tenantId
-      ? 'Assigned property'
-      : null;
     return (
       <DevPortalProvider value={contextValue}>
         <View style={styles.laptopContainer}>
@@ -244,9 +237,6 @@ export default function DevPortalNavigator({
             onSelect={navigateRoot}
             onExit={onExitDevMode}
             roleLabel={friendlyRoleName(session.role)}
-            tenantLabel={tenantLabel}
-            tenantSwitcher={isPlatformAdmin}
-            onTenantPress={isPlatformAdmin ? () => navigateRoot('TenantList') : undefined}
           />
           <KeyboardAvoidingView
             behavior="padding"
@@ -275,7 +265,7 @@ export default function DevPortalNavigator({
             <View>
               <Text style={styles.topBarTitle}>Rentit Dev Portal</Text>
               <Text style={styles.topBarSub}>
-                {session.role} {activeTenant ? `· ${activeTenant.slug}` : ''}
+                {friendlyRoleName(session.role)}
               </Text>
             </View>
           </TouchableOpacity>
