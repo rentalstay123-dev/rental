@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -224,10 +224,14 @@ export default function App() {
   const handleDevPortalUnlock = useCallback(() => {
     void unlockDevPortal().then(() => {
       setDevPortalUnlocked(true);
-      Alert.alert(
-        'Developer Mode Unlocked',
-        'Developer Login is now available at the bottom of the sign-in screen for 30 minutes.'
-      );
+      const title = 'Developer Mode Unlocked';
+      const body = 'Developer Login is now available at the bottom of the sign-in screen for 30 minutes.';
+      // Alert.alert does nothing on web, so the unlock looked like it failed there.
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert(`${title}\n\n${body}`);
+      } else {
+        Alert.alert(title, body);
+      }
     });
   }, []);
 
