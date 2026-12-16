@@ -706,7 +706,16 @@ export function CustomerDataProvider({
       ...data,
       rules: houseRules,
       room: {
-        ...data.room,
+        // Room details (type, floor, furnishing, rooms, balconies, area, members)
+        // are the owner's; keep only the resident's own id and room number.
+        ...(ownerRoom?.ownerRoom
+          ? {
+              ...ownerRoom.ownerRoom,
+              members: ownerRoom.ownerRoom.members ?? data.room.members,
+              id: data.room.id,
+              roomNumber: data.room.roomNumber,
+            }
+          : data.room),
         monthlyRent,
         depositAmount: standardDeposit,
         furnishings: ownerRoom?.furnishings ?? [],

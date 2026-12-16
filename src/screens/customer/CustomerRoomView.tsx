@@ -15,7 +15,7 @@ import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
 import { DetailCardPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
-import { isShopUnit } from '../views/RoomsView';
+import { getRoomSpecs, isShopUnit } from '../views/RoomsView';
 
 const roomsHeroBg = require('../../../assets/rooms-hero-bg.png');
 
@@ -103,6 +103,8 @@ export default function CustomerRoomView({
   };
 
   const isShop = isShopUnit(room);
+  // Same resolution as the owner's Room Details, so both screens always agree.
+  const specs = getRoomSpecs(room);
   // Only what the owner actually listed for this unit.
   const furnishings = room.furnishings ?? [];
 
@@ -196,7 +198,7 @@ export default function CustomerRoomView({
               <Text style={styles.specLabel}>Configuration</Text>
             </View>
             <View style={styles.specBox}>
-              <Text style={styles.specValue}>{room.furnished || (isShop ? 'Unfurnished' : 'Semi-Furnished')}</Text>
+              <Text style={styles.specValue}>{specs.furnished}</Text>
               <Text style={styles.specLabel}>{isShop ? 'Setup' : 'Furnishing'}</Text>
             </View>
             <View style={styles.specBox}>
@@ -209,15 +211,15 @@ export default function CustomerRoomView({
             <View style={styles.countPill}>
               <Text style={styles.countPillText}>
                 {isShop
-                  ? `${room.bathrooms ?? 1} ${(room.bathrooms ?? 1) === 1 ? 'Washroom' : 'Washrooms'}`
-                  : `${room.bathrooms ?? 2} ${(room.bathrooms ?? 2) === 1 ? 'Bathroom' : 'Bathrooms'}`}
+                  ? `${specs.bathrooms} ${specs.bathrooms === 1 ? 'Washroom' : 'Washrooms'}`
+                  : `${specs.bathrooms} ${specs.bathrooms === 1 ? 'Bathroom' : 'Bathrooms'}`}
               </Text>
             </View>
             <View style={styles.countPill}>
               <Text style={styles.countPillText}>
                 {isShop
                   ? 'Rolling Shutter'
-                  : `${room.balconies ?? 2} ${(room.balconies ?? 2) === 1 ? 'Balcony' : 'Balconies'}`}
+                  : `${specs.balconies} ${specs.balconies === 1 ? 'Balcony' : 'Balconies'}`}
               </Text>
             </View>
           </View>

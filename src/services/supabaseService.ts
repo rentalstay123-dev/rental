@@ -779,7 +779,15 @@ export function subscribeUserWorkspace(
           if (!Number.isNaN(incomingMs) && !Number.isNaN(cachedMs) && incomingMs < cachedMs) {
             return;
           }
-          const normalized = normalizeOwnerRow(newRow, hints);
+          // Realtime leaves out columns that did not change (large jsonb is sent as
+          // "unchanged"). Fill them from what we already have before normalizing, or
+          // normalizeOwnerRow would replace them with defaults and wipe settings.
+          const base = cached ?? lastRow;
+          const merged = base
+            ? ({ ...base, ...stripUndefined(newRow) } as OwnerWorkspaceRow)
+            : newRow;
+          const normalized = normalizeOwnerRow(merged, hints);
+          ownerMemoryCache.set(uid, normalized);
           void persistOwnerLocalCache(uid, normalized);
           emitRow(normalized);
         }
