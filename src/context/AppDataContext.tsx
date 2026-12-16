@@ -60,6 +60,7 @@ import type {
   TransactionKind,
   WorkspaceSettings,
 } from '../types/appData';
+import { isRequestClosed } from '../types/appData';
 import {
   computeDashboardMetrics,
   DashboardMetrics,
@@ -635,7 +636,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         (r) =>
           r.direction === 'to_owner' &&
           r.category === category &&
-          r.status !== 'Resolved' &&
+          !isRequestClosed(r.status) &&
           normalizeRoomNumber(r.room_number) === key
       );
       for (const row of open) {

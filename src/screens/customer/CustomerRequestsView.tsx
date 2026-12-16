@@ -42,6 +42,7 @@ const CATEGORIES = Array.from(
 );
 
 function getStatusStyle(status: ServiceRequestStatus) {
+  if (status === 'Rejected') return Palette.status.overdue;
   if (status === 'Resolved') return Palette.status.paid;
   if (status === 'In Progress') {
     return { bg: Palette.iconBg, text: Palette.primary };
@@ -126,7 +127,12 @@ export default function CustomerRequestsView({
   };
 
   const filteredRequests = requests.filter((req) => {
-    const matchesFilter = filter === 'All' ? true : req.status === filter;
+    const matchesFilter =
+      filter === 'All'
+        ? true
+        : filter === 'Resolved'
+          ? req.status === 'Resolved' || req.status === 'Rejected'
+          : req.status === filter;
     if (!matchesFilter) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
@@ -533,7 +539,7 @@ export default function CustomerRequestsView({
               ) : null}
 
               <View style={styles.detailActionsRow}>
-                {selectedRequest.status !== 'Resolved' ? (
+                {selectedRequest.status !== 'Resolved' && selectedRequest.status !== 'Rejected' ? (
                   <TouchableOpacity
                     style={[styles.modalPrimaryBtn, { flex: 1 }]}
                     onPress={() => {

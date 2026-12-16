@@ -152,6 +152,8 @@ export interface OwnerProfile {
   accountHolder: string;
   accountNumber: string;
   ifscCode: string;
+  /** UPI ID residents pay rent to. */
+  upiId?: string;
   biometricEnabled: boolean;
   alertsEnabled: boolean;
 }
@@ -245,7 +247,12 @@ export function normalizeUserRole(role?: string | null): 'owner' | 'customer' {
   return 'owner';
 }
 
-export type ServiceRequestStatus = 'Open' | 'In Progress' | 'Resolved';
+export type ServiceRequestStatus = 'Open' | 'In Progress' | 'Resolved' | 'Rejected';
+
+/** Resolved or Rejected: nothing left to do on the request. */
+export function isRequestClosed(status?: ServiceRequestStatus | null): boolean {
+  return status === 'Resolved' || status === 'Rejected';
+}
 export type ServiceRequestPriority = 'Normal' | 'Urgent';
 
 export interface CustomerServiceRequest {
@@ -369,5 +376,6 @@ export interface ResidentRoomFromOwner {
   /** The owner's rent cycle day setting. */
   rentCycleDay: string | null;
   gracePeriod: string | null;
+  ownerContact: Partial<CustomerOwnerContact> | null;
 }
 

@@ -110,6 +110,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
   const accountHolder = profile.accountHolder;
   const accountNumber = profile.accountNumber;
   const ifscCode = profile.ifscCode;
+  const upiId = profile.upiId ?? '';
   const biometricEnabled = profile.biometricEnabled;
   const alertsEnabled = profile.alertsEnabled;
 
@@ -139,6 +140,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
   const [draftAccountHolder, setDraftAccountHolder] = useState(accountHolder);
   const [draftAccountNumber, setDraftAccountNumber] = useState(accountNumber);
   const [draftIfsc, setDraftIfsc] = useState(ifscCode);
+  const [draftUpi, setDraftUpi] = useState(upiId);
 
   // Change Password modal state
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -188,14 +190,24 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
     setDraftAccountHolder(accountHolder);
     setDraftAccountNumber(accountNumber);
     setDraftIfsc(ifscCode);
+    setDraftUpi(upiId);
     setModalError(null);
     setShowEditBank(true);
   };
 
   const handleSaveBank = () => {
     const cleanAcct = draftAccountNumber.replace(/\s+/g, '');
-    if (!draftBankName.trim() || !draftAccountHolder.trim() || cleanAcct.length < 6 || !draftIfsc.trim()) {
-      setModalError('Please enter valid bank name, holder name, account number, and IFSC code.');
+    const cleanUpi = draftUpi.trim();
+    const anyBank = !!(draftBankName.trim() || cleanAcct || draftIfsc.trim());
+    const bankComplete =
+      !!draftBankName.trim() && !!draftAccountHolder.trim() && cleanAcct.length >= 6 && !!draftIfsc.trim();
+    if (cleanUpi && !/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(cleanUpi)) {
+      setModalError('Enter a valid UPI ID, for example name@okbank.');
+      return;
+    }
+    // Residents need either a UPI ID or full bank details to pay rent.
+    if ((anyBank && !bankComplete) || (!cleanUpi && !bankComplete)) {
+      setModalError('Enter a UPI ID, or the bank name, holder name, account number and IFSC code.');
       return;
     }
     setModalError(null);
@@ -206,6 +218,7 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
       accountHolder: draftAccountHolder.trim(),
       accountNumber: cleanAcct,
       ifscCode: draftIfsc.trim().toUpperCase(),
+      upiId: cleanUpi,
     });
   };
 
@@ -394,7 +407,15 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
                     <Text style={styles.bankMeta}>
                       {accountHolder} · A/C {maskAccountNumber(accountNumber)}
                     </Text>
-                    <Text style={styles.bankIfsc}>IFSC {ifscCode}</Text>
+                    {ifscCode ? <Text style={styles.bankIfsc}>IFSC {ifscCode}</Text> : null}
+                    <Text style={styles.bankIfsc}>
+                      {upiId ? `UPI ${upiId}` : 'No UPI ID added'}
+                    </Text>
+                    {!bankName && !upiId ? (
+                      <Text style={styles.bankIfsc}>
+                        Residents see these details when they pay rent. Tap edit to add them.
+                      </Text>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -577,6 +598,18 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
           placeholder="Enter bank IFSC code"
           placeholderTextColor={Palette.textMuted}
           autoCapitalize="characters"
+        />
+
+        <Text style={styles.inputLabel}>UPI ID</Text>
+        <TextInput
+          style={styles.inputField}
+          value={draftUpi}
+          onChangeText={setDraftUpi}
+          placeholder="e.g. name@okbank"
+          placeholderTextColor={Palette.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          accessibilityLabel="UPI ID"
         />
 
         <TouchableOpacity

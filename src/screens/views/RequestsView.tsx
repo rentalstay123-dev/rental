@@ -20,6 +20,7 @@ import type {
   NotificationItem,
   ServiceRequestStatus,
 } from '../../types/appData';
+import { isRequestClosed } from '../../types/appData';
 import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
@@ -88,7 +89,7 @@ export default function RequestsView({
   // Counts for tabs
   const openCount = useMemo(() => allRequests.filter((r) => (r.status || 'Open') === 'Open').length, [allRequests]);
   const inProgressCount = useMemo(() => allRequests.filter((r) => r.status === 'In Progress').length, [allRequests]);
-  const resolvedCount = useMemo(() => allRequests.filter((r) => r.status === 'Resolved').length, [allRequests]);
+  const resolvedCount = useMemo(() => allRequests.filter((r) => isRequestClosed(r.status)).length, [allRequests]);
 
   // Filtered and searched requests
   const filteredRequests = useMemo(() => {
@@ -96,7 +97,8 @@ export default function RequestsView({
       const itemStatus: ServiceRequestStatus = item.status || 'Open';
 
       // Status filter
-      if (filter !== 'All' && itemStatus !== filter) {
+      // The Resolved tab also lists rejected requests (both are closed).
+      if (filter === 'Resolved' ? !isRequestClosed(itemStatus) : filter !== 'All' && itemStatus !== filter) {
         return false;
       }
 
@@ -453,7 +455,9 @@ export default function RequestsView({
                       <View
                         style={[
                           styles.statusMiniBadge,
-                          reqStatus === 'Resolved'
+                          reqStatus === 'Rejected'
+                            ? { backgroundColor: Palette.status.overdue.bg }
+                            : reqStatus === 'Resolved'
                             ? styles.statusBadgeResolved
                             : reqStatus === 'In Progress'
                             ? styles.statusBadgeProgress
@@ -463,7 +467,9 @@ export default function RequestsView({
                         <Text
                           style={[
                             styles.statusMiniBadgeText,
-                            reqStatus === 'Resolved'
+                            reqStatus === 'Rejected'
+                              ? { color: Palette.status.overdue.text }
+                              : reqStatus === 'Resolved'
                               ? styles.statusTextResolved
                               : reqStatus === 'In Progress'
                               ? styles.statusTextProgress
@@ -1134,7 +1140,7 @@ export default function RequestsView({
                 {/* Status Switcher */}
                 <Text style={styles.fieldLabel}>Status</Text>
                 <View style={styles.statusToggleRow}>
-                  {(['Open', 'In Progress', 'Resolved'] as const).map((st) => {
+                  {(['Open', 'In Progress', 'Resolved', 'Rejected'] as const).map((st) => {
                     const isStActive = (selectedRequestModal.status || 'Open') === st;
                     return (
                       <TouchableOpacity
@@ -1142,7 +1148,9 @@ export default function RequestsView({
                         style={[
                           styles.statusToggleBtn,
                           isStActive &&
-                            (st === 'Resolved'
+                            (st === 'Rejected'
+                              ? { backgroundColor: Palette.status.overdue.bg, borderColor: Palette.status.overdue.text }
+                              : st === 'Resolved'
                               ? styles.statusResolvedActive
                               : st === 'In Progress'
                               ? styles.statusProgressActive
@@ -1155,7 +1163,9 @@ export default function RequestsView({
                           style={[
                             styles.statusToggleText,
                             isStActive &&
-                              (st === 'Resolved'
+                              (st === 'Rejected'
+                                ? { color: Palette.status.overdue.text, fontWeight: '700' as const }
+                                : st === 'Resolved'
                                 ? styles.statusResolvedTextActive
                                 : st === 'In Progress'
                                 ? styles.statusProgressTextActive

@@ -485,6 +485,10 @@ export async function fetchResidentRoomFromOwner(): Promise<ResidentRoomFromOwne
     rentMeta: value.rentMeta && typeof value.rentMeta === 'object' ? value.rentMeta : null,
     rentCycleDay: typeof value.rentCycleDay === 'string' ? value.rentCycleDay : null,
     gracePeriod: typeof value.gracePeriod === 'string' ? value.gracePeriod : null,
+    ownerContact:
+      value.ownerContact && typeof value.ownerContact === 'object'
+        ? (value.ownerContact as Record<string, string>)
+        : null,
   };
 }
 

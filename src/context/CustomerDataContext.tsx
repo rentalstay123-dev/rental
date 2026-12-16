@@ -34,6 +34,7 @@ import type {
   ServiceRequestPriority,
   ServiceRequestStatus,
 } from '../types/appData';
+import { isRequestClosed } from '../types/appData';
 import {
   deriveRoomRentList,
   formatRupeeAmount,
@@ -651,7 +652,7 @@ export function CustomerDataProvider({
         };
     const settled = deposit.status === 'Held' || deposit.status === 'Paid' || deposit.status === 'Refunded';
     const reportedPayment = sharedRequests.find(
-      (r) => r.direction === 'to_owner' && r.category === DEPOSIT_PAYMENT_CATEGORY && r.status !== 'Resolved'
+      (r) => r.direction === 'to_owner' && r.category === DEPOSIT_PAYMENT_CATEGORY && !isRequestClosed(r.status)
     );
     if (!settled && reportedPayment) {
       deposit = { ...deposit, status: 'Pending' };
@@ -688,7 +689,7 @@ export function CustomerDataProvider({
     const reportedPayments = sharedRequests.filter(
       (r) =>
         r.direction === 'to_owner' &&
-        r.status !== 'Resolved' &&
+        !isRequestClosed(r.status) &&
         (r.category === RENT_PAYMENT_CATEGORY || r.category === DEPOSIT_PAYMENT_CATEGORY)
     );
     const pendingRecords: PaymentRecord[] = reportedPayments.map((r) => ({
@@ -727,6 +728,17 @@ export function CustomerDataProvider({
       deposit,
       requests: sharedRequests.map(serviceRequestToCustomerRequest),
       ownerAgreement: ownerRoom?.agreement ?? null,
+      // Owner name, phone and payment details come from the owner's profile.
+      ownerContact: ownerRoom?.ownerContact
+        ? {
+            ...data.ownerContact,
+            ...Object.fromEntries(
+              Object.entries(ownerRoom.ownerContact).filter(
+                ([, v]) => typeof v === 'string' && v.trim() !== ''
+              )
+            ),
+          }
+        : data.ownerContact,
     };
   }, [data, houseRules, ownerRoom, sharedRequests]);
 

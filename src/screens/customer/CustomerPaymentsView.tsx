@@ -586,10 +586,27 @@ export default function CustomerPaymentsView({
                 >
                   {payTarget !== 'deposit' && payTarget !== 'advance' ? (
                     <View style={styles.modalOwnerBox}>
-                      <Text style={styles.modalOwnerTitle}>
-                        Pay to: {ownerContact.accountHolder} ({ownerContact.bankName})
-                      </Text>
-                      <Text style={styles.modalOwnerSub}>UPI: {ownerContact.upiId}</Text>
+                      {ownerContact.upiId || ownerContact.accountNumber ? (
+                        <>
+                          <Text style={styles.modalOwnerTitle}>
+                            Pay to: {ownerContact.accountHolder || ownerContact.name}
+                            {ownerContact.bankName ? ` (${ownerContact.bankName})` : ''}
+                          </Text>
+                          {ownerContact.upiId ? (
+                            <Text style={styles.modalOwnerSub}>UPI: {ownerContact.upiId}</Text>
+                          ) : null}
+                          {ownerContact.accountNumber ? (
+                            <Text style={styles.modalOwnerSub}>
+                              A/c: {ownerContact.accountNumber}
+                              {ownerContact.ifscCode ? ` · IFSC: ${ownerContact.ifscCode}` : ''}
+                            </Text>
+                          ) : null}
+                        </>
+                      ) : (
+                        <Text style={styles.modalOwnerSub}>
+                          The owner hasn&apos;t added payment details yet. Ask them how to pay.
+                        </Text>
+                      )}
                     </View>
                   ) : null}
 
