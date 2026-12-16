@@ -75,6 +75,7 @@ import {
   sortRoomsByNumber,
   toIsoDate,
 } from '../utils/finance';
+import { getFriendlySyncError } from '../utils/friendlyError';
 
 export interface RecordPaymentInput {
   room: ResolvedRoomRent;
@@ -167,18 +168,6 @@ interface AppDataProviderProps {
   userEmail?: string;
   userName?: string;
   children: React.ReactNode;
-}
-
-function getFriendlySyncError(error: unknown): string {
-  const code = (error as { code?: string })?.code;
-  if (code === 'permission-denied' || code === '42501') {
-    return 'Supabase permission denied. Check your Row Level Security (RLS) policies.';
-  }
-  if (code === 'unavailable' || code === 'PGRST205') {
-    return 'Supabase tables not configured yet. Changes are stored locally.';
-  }
-  const msg = (error as { message?: string })?.message;
-  return msg ? `Cloud sync issue: ${msg}` : 'Could not sync with Supabase.';
 }
 
 let nextClientSeq = 0;

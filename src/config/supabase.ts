@@ -42,7 +42,7 @@ export function getSupabaseAuthErrorMessage(
       lower.includes('email rate limit') ||
       (error as { code?: string })?.code === 'over_email_send_rate_limit'
     ) {
-      return 'Supabase email limit reached (max 3/hr on free tier). In your Supabase Dashboard, go to Authentication > Providers > Email and turn OFF "Confirm email" so users can register instantly without email confirmation limits.';
+      return 'Too many emails were sent in a short time. Please try again in an hour.';
     }
     if (lower.includes('rate limit')) {
       return 'Too many attempts. Please wait a moment and try again.';
@@ -50,7 +50,11 @@ export function getSupabaseAuthErrorMessage(
     if (lower.includes('network') || lower.includes('failed to fetch')) {
       return 'Network error. Please check your internet connection.';
     }
-    return message;
+    if (lower.includes('same password') || lower.includes('different from the old')) {
+      return 'Choose a new password that is different from your current one.';
+    }
+    // Anything else is technical wording from the server: show the plain fallback.
+    return fallback;
   }
   return fallback;
 }

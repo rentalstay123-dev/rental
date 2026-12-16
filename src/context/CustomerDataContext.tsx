@@ -45,6 +45,7 @@ import {
   MONTHS_FULL,
   parseRupeeAmount,
 } from '../utils/finance';
+import { getFriendlySyncError } from '../utils/friendlyError';
 
 export interface CustomerPayRentInput {
   paidNum: number;
@@ -98,18 +99,6 @@ interface CustomerDataProviderProps {
 }
 
 const getStorageKey = (uid: string) => `@luvora_customer_workspace_${uid}`;
-
-function getFriendlySyncError(error: unknown): string {
-  const code = (error as { code?: string })?.code;
-  if (code === 'permission-denied' || code === '42501') {
-    return 'Supabase permission denied. Check your Row Level Security (RLS) policies.';
-  }
-  if (code === 'unavailable' || code === 'PGRST205') {
-    return 'Supabase tables not configured yet. Changes are stored locally.';
-  }
-  const msg = (error as { message?: string })?.message;
-  return msg ? `Cloud sync issue: ${msg}` : 'Could not sync with Supabase.';
-}
 
 const PAYMENT_CATEGORIES = new Set([RENT_PAYMENT_CATEGORY, DEPOSIT_PAYMENT_CATEGORY]);
 
