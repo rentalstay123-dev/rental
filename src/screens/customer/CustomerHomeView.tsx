@@ -449,7 +449,10 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
                         },
                       ]}
                     >
-                      {latestRequest.status}
+                      {latestRequest.fromOwner &&
+                      (latestRequest.roomNumber || '').trim().toLowerCase() === 'all rooms'
+                        ? 'Notice'
+                        : latestRequest.status}
                     </Text>
                   </View>
                   <Text style={[styles.rowSub, styles.centeredText]} numberOfLines={1}>

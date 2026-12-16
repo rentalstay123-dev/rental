@@ -41,6 +41,11 @@ const CATEGORIES = Array.from(
   ])
 );
 
+/** A notice the owner sent to every room: residents read it but can't close or delete it. */
+function isOwnerNotice(req: { fromOwner?: boolean; roomNumber?: string }) {
+  return !!req.fromOwner && (req.roomNumber || '').trim().toLowerCase() === 'all rooms';
+}
+
 function getStatusStyle(status: ServiceRequestStatus) {
   if (status === 'Rejected') return Palette.status.overdue;
   if (status === 'Resolved') return Palette.status.paid;
@@ -133,6 +138,8 @@ export default function CustomerRequestsView({
         : filter === 'Resolved'
           ? req.status === 'Resolved' || req.status === 'Rejected'
           : req.status === filter;
+    // Notices only appear under All, not as open or in-progress work.
+    if (filter !== 'All' && isOwnerNotice(req)) return false;
     if (!matchesFilter) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
@@ -263,8 +270,9 @@ export default function CustomerRequestsView({
             </View>
           ) : (
             filteredRequests.map((req) => {
+              const isNotice = isOwnerNotice(req);
               const stColors = getStatusStyle(req.status);
-              const isResolved = req.status === 'Resolved';
+              const isResolved = req.status === 'Resolved' || isNotice;
               return (
                 <TouchableOpacity
                   key={req.id}
@@ -296,7 +304,7 @@ export default function CustomerRequestsView({
                           isResolved && styles.statusBadgeTextPlain,
                         ]}
                       >
-                        {req.status}
+                        {isNotice ? 'Notice' : req.status}
                       </Text>
                     </View>
                   </View>
@@ -521,7 +529,7 @@ export default function CustomerRequestsView({
 
               <Text style={styles.detailTitle}>{selectedRequest.title}</Text>
               <Text style={styles.detailMeta}>
-                {selectedRequest.roomNumber || fixedRoomNumber} · {selectedRequest.status} · {selectedRequest.priority} priority · {selectedRequest.timeLabel}
+                {selectedRequest.roomNumber || fixedRoomNumber} · {isOwnerNotice(selectedRequest) ? 'Notice' : `${selectedRequest.status} · ${selectedRequest.priority} priority`} · {selectedRequest.timeLabel}
               </Text>
               <Text style={styles.detailBody}>{selectedRequest.description}</Text>
 
@@ -539,7 +547,9 @@ export default function CustomerRequestsView({
               ) : null}
 
               <View style={styles.detailActionsRow}>
-                {selectedRequest.status !== 'Resolved' && selectedRequest.status !== 'Rejected' ? (
+                {!isOwnerNotice(selectedRequest) &&
+                selectedRequest.status !== 'Resolved' &&
+                selectedRequest.status !== 'Rejected' ? (
                   <TouchableOpacity
                     style={[styles.modalPrimaryBtn, { flex: 1 }]}
                     onPress={() => {
@@ -552,7 +562,7 @@ export default function CustomerRequestsView({
                   </TouchableOpacity>
                 ) : null}
 
-                {selectedRequest.status === 'Open' ? (
+                {!selectedRequest.fromOwner && selectedRequest.status === 'Open' ? (
                   <TouchableOpacity
                     style={styles.cancelReqBtn}
                     onPress={() => {
