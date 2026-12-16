@@ -62,7 +62,8 @@ interface ConfirmDialogState {
 }
 
 const RENT_CYCLE_PRESETS = ['1st of month', '5th of month', '10th of month', '15th of month'];
-const GRACE_PERIOD_PRESETS = ['3 days', '5 days', '7 days', '10 days'];
+// '0 days' = no grace: rent shows Overdue from the day after the rent day.
+const GRACE_PERIOD_PRESETS = ['0 days', '3 days', '5 days', '7 days', '10 days'];
 
 const getFallbackFinancialsForType = (type: string): RoomTypeDefaultFinancials => {
   const exact = DEFAULT_ROOM_TYPE_FINANCIALS[type];
@@ -1409,7 +1410,7 @@ export default function SettingsView({
                         }}
                       >
                         <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
-                          {preset}
+                          {preset === '0 days' ? 'No grace' : preset}
                         </Text>
                       </TouchableOpacity>
                     );

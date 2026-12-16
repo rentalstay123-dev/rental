@@ -358,9 +358,12 @@ export function deriveRoomRentList(
       if (currentStatus === 'Due' && gracePeriod) {
         const due = parseShortDate(meta?.dueDate);
         if (due) {
+          // Whole days, so every device agrees regardless of the time of day.
           const graceEnd = new Date(due);
           graceEnd.setDate(graceEnd.getDate() + extractGraceDays(gracePeriod));
-          if (referenceDate > graceEnd) {
+          const today = new Date(referenceDate);
+          today.setHours(0, 0, 0, 0);
+          if (today > graceEnd) {
             currentStatus = 'Overdue';
             statusBadgeText = 'Overdue';
           }

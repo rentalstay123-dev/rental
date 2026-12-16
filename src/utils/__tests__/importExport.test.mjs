@@ -384,6 +384,11 @@ test('rent falls due on the rent day, advance first, Overdue after grace', () =>
   // Past grace (5 days) it shows Overdue.
   const late = deriveRoomRentList([room], { r1: jan.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 7), '5 days');
   assert.equal(late[0].currentStatus, 'Overdue');
+  // No grace ('0 days'): due on the 1st, Overdue from the 2nd.
+  const noGraceDay1 = deriveRoomRentList([room], { r1: jan.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 1, 18), '0 days');
+  assert.equal(noGraceDay1[0].currentStatus, 'Due');
+  const noGraceDay2 = deriveRoomRentList([room], { r1: jan.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 2), '0 days');
+  assert.equal(noGraceDay2[0].currentStatus, 'Overdue');
   // Unpaid January moves to old balance when February is charged.
   const feb = applyRentCycles(room, jan.meta, new Date(2027, 1, 2), '1st of every month');
   assert.equal(feb.room.pendingBalance, '₹10,500');
