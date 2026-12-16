@@ -140,9 +140,10 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Category filter and search
+  // Category filter, date sort, and search
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | 'Income' | 'Expense'>('All');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [visibleCount, setVisibleCount] = useState(25);
 
   const calendarWeeks = useMemo(() => buildCalendarWeeks(calendarYear, calendarMonth), [calendarYear, calendarMonth]);
@@ -240,8 +241,9 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
         toIso: toIsoDate(toDate),
         typeFilter,
         searchQuery,
+        sortOrder,
       }),
-    [allRows, fromDate, toDate, typeFilter, searchQuery]
+    [allRows, fromDate, toDate, typeFilter, searchQuery, sortOrder]
   );
 
   // Pagination for Spreadsheet
@@ -640,6 +642,22 @@ export default function PeriodicDetailsModal({ visible, onClose }: PeriodicDetai
                 <Feather name="grid" size={16} color={Palette.primary} />
                 <Text style={styles.tableTopBarTitle}>Spreadsheet Preview</Text>
               </View>
+              <TouchableOpacity
+                style={styles.sortToggleBtn}
+                onPress={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Sort by date ${sortOrder === 'desc' ? 'newest first' : 'oldest first'}`}
+              >
+                <Feather
+                  name={sortOrder === 'desc' ? 'arrow-down' : 'arrow-up'}
+                  size={12}
+                  color={Palette.accentText}
+                />
+                <Text style={styles.sortToggleText}>
+                  {sortOrder === 'desc' ? 'Newest' : 'Oldest'}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             {/* Horizontally Scrollable Data Table */}
@@ -1143,6 +1161,22 @@ const styles = StyleSheet.create({
     fontSize: Typography.fontSize.sm,
     fontWeight: '700',
     color: Palette.text,
+  },
+  sortToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.surface,
+  },
+  sortToggleText: {
+    fontSize: Typography.fontSize.caption,
+    fontWeight: '700',
+    color: Palette.accentText,
   },
   tableWrapper: {
     minWidth: 860,

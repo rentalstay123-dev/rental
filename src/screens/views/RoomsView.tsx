@@ -451,7 +451,7 @@ export default function RoomsView({
   floors: propFloors,
   onBack,
 }: RoomsViewProps) {
-  const { rooms: ctxRooms, removeRoom, refreshWorkspace, settings, updateSettings, isInitialLoading } = useAppData();
+  const { refreshWorkspace, settings, updateSettings, isInitialLoading } = useAppData();
 
   const [localRooms, setLocalRooms] = useState<RoomItem[]>(INITIAL_ROOMS);
   const rooms = propRooms || localRooms;
@@ -765,26 +765,6 @@ export default function RoomsView({
           members: updatedMembers,
         };
         setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
-        setConfirmDialog(null);
-      },
-    });
-  };
-
-  const handleRequestDeleteRoom = (room: RoomItem) => {
-    const isShop = isShopUnit(room, displayPlaces);
-    setConfirmDialog({
-      title: isShop ? 'Delete Shop' : 'Delete Room',
-      message: `Delete ${room.roomNumber}? This action cannot be undone.`,
-      confirmLabel: isShop ? 'Delete Shop' : 'Delete Room',
-      onConfirm: () => {
-        if (propRooms && propRooms !== ctxRooms && propSetRooms) {
-          setRooms(rooms.filter((r) => r.id !== room.id));
-        } else {
-          void removeRoom(room);
-        }
-        if (expandedRoomId === room.id) setExpandedRoomId(null);
-        setActiveRoomId(null);
-        setActiveScreen('main');
         setConfirmDialog(null);
       },
     });
@@ -1417,18 +1397,8 @@ export default function RoomsView({
                   </View>
 
                   {/* Bottom Page Actions */}
-                  <View style={styles.bottomActionsRow}>
-                    <TouchableOpacity
-                      style={styles.deleteRoomButton}
-                      onPress={() => handleRequestDeleteRoom(activeRoom)}
-                      activeOpacity={0.75}
-                    >
-                      <Text style={styles.deleteRoomButtonText}>
-                        {isShop ? 'Delete Shop' : 'Delete Room'}
-                      </Text>
-                    </TouchableOpacity>
-
-                    {isVacant ? (
+                  {isVacant ? (
+                    <View style={styles.bottomActionsRow}>
                       <TouchableOpacity
                         style={styles.primaryFooterBtn}
                         onPress={() => handleOpenBook(activeRoom, 'details')}
@@ -1438,8 +1408,8 @@ export default function RoomsView({
                           {isShop ? 'Rent Shop' : 'Book Room'}
                         </Text>
                       </TouchableOpacity>
-                    ) : null}
-                  </View>
+                    </View>
+                  ) : null}
                 </>
               );
             })()

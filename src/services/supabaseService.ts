@@ -77,11 +77,19 @@ export function sanitizeDocId(raw: string): string {
 const ownerMemoryCache = new Map<string, OwnerWorkspaceRow>();
 const customerMemoryCache = new Map<string, CustomerWorkspaceData>();
 const ownerMutationQueues = new Map<string, Promise<void>>();
+const ownerPendingMutationCounts = new Map<string, number>();
 
 function enqueueOwnerMutation(uid: string, task: () => Promise<void>): Promise<void> {
+  ownerPendingMutationCounts.set(uid, (ownerPendingMutationCounts.get(uid) ?? 0) + 1);
   const previous = ownerMutationQueues.get(uid) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(task);
   const settled = next.finally(() => {
+    const remaining = (ownerPendingMutationCounts.get(uid) ?? 1) - 1;
+    if (remaining <= 0) {
+      ownerPendingMutationCounts.delete(uid);
+    } else {
+      ownerPendingMutationCounts.set(uid, remaining);
+    }
     if (ownerMutationQueues.get(uid) === settled) {
       ownerMutationQueues.delete(uid);
     }
@@ -464,8 +472,18 @@ export function subscribeUserWorkspace(
       },
       (payload) => {
         if (isCancelled) return;
+        // Skip Realtime echoes while this client still has in-flight mutations so stale server events
+        // (e.g., an earlier Add Room echo arriving right after Save Place) never overwrite local edits.
+        if ((ownerPendingMutationCounts.get(uid) ?? 0) > 0) return;
+
         const newRow = payload.new as OwnerWorkspaceRow;
         if (newRow && newRow.user_id === uid) {
+          const cached = ownerMemoryCache.get(uid);
+          const incomingMs = newRow.updated_at ? Date.parse(newRow.updated_at) : NaN;
+          const cachedMs = cached?.updated_at ? Date.parse(cached.updated_at) : NaN;
+          if (!Number.isNaN(incomingMs) && !Number.isNaN(cachedMs) && incomingMs < cachedMs) {
+            return;
+          }
           const normalized = normalizeOwnerRow(newRow, hints);
           void persistOwnerLocalCache(uid, normalized);
           emitRow(normalized);
@@ -559,6 +577,18 @@ export async function saveWorkspaceSettings(uid: string, settings: WorkspaceSett
     uid,
     (prev) => ({ ...prev, settings }),
     { settings }
+  );
+}
+
+export async function saveWorkspaceSettingsAndRooms(
+  uid: string,
+  settings: WorkspaceSettings,
+  rooms: RoomItem[]
+): Promise<void> {
+  await mutateOwnerWorkspace(
+    uid,
+    (prev) => ({ ...prev, settings, rooms }),
+    { settings, rooms }
   );
 }
 

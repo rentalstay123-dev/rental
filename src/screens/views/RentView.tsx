@@ -93,9 +93,7 @@ function getStatusDisplay(room: RoomRentDetail) {
 }
 
 function formatAmountDisplay(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  if (!digits) return '₹0';
-  return `₹${Number(digits).toLocaleString('en-IN')}`;
+  return formatRupeeAmount(parseRupeeAmount(raw));
 }
 
 const CALENDAR_MONTHS_SHORT = [
@@ -207,6 +205,16 @@ function RoomMetaList({ room, includeTenant = false, showDividers = false }: Roo
         label: 'Rent Amount',
         value: room.monthlyRent,
       },
+      ...((room.cyclePaidAmount ?? 0) > 0
+        ? [
+            {
+              key: 'cyclePaid',
+              label: 'Paid So Far',
+              value: formatRupeeAmount(room.cyclePaidAmount ?? 0),
+              valueColor: Palette.status.paid.text,
+            },
+          ]
+        : []),
       ...(room.numericPendingBalance > 0
         ? [
             {
@@ -215,6 +223,10 @@ function RoomMetaList({ room, includeTenant = false, showDividers = false }: Roo
               value: room.pendingBalance,
               valueColor: Palette.status.due.text,
             },
+          ]
+        : []),
+      ...((room.cyclePaidAmount ?? 0) > 0 || room.numericPendingBalance > 0
+        ? [
             {
               key: 'totalDue',
               label: 'Total Due Now',
@@ -301,6 +313,7 @@ export default function RentView({
   const [referenceInput, setReferenceInput] = useState('');
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [recordedReceipt, setRecordedReceipt] = useState<RecordedReceipt | null>(null);
+  const isSubmittingPaymentRef = React.useRef(false);
 
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = React.useCallback(async () => {
@@ -346,6 +359,7 @@ export default function RentView({
   };
 
   const handleOpenRecordPayment = (room: RoomRentDetail) => {
+    isSubmittingPaymentRef.current = false;
     const currentNow = new Date();
     const prefillAmountNum =
       room.currentStatus === 'Paid'
@@ -394,14 +408,15 @@ export default function RentView({
   };
 
   const handleSubmitPayment = () => {
-    if (!selectedRoom) return;
-    const paidNum = parseInt(amountInput.replace(/[^0-9]/g, ''), 10) || 0;
+    if (!selectedRoom || isSubmittingPaymentRef.current) return;
+    const paidNum = parseRupeeAmount(amountInput);
     if (paidNum <= 0) {
       setPaymentError('Please enter a valid payment amount.');
       return;
     }
+    isSubmittingPaymentRef.current = true;
 
-    const formattedPaid = formatAmountDisplay(amountInput);
+    const formattedPaid = formatRupeeAmount(paidNum);
     const cleanDate = paymentDateInput.trim() || formatShortDate();
     const refNote = referenceInput.trim();
 
@@ -475,12 +490,17 @@ export default function RentView({
 
     const isThisMonthSettled =
       (isAlreadyPaidThisMonth || paidNum >= fullRentNum) && remainingPendingBalanceNum === 0;
+    const nextCyclePaidAmount = isThisMonthSettled
+      ? 0
+      : (selectedRoom.cyclePaidAmount ?? 0) + currentRentAppliedNum;
+
     void recordRentPayment({
       room: selectedRoom,
       paidNum,
       rentAppliedNum,
       excessAdvanceNum,
       remainingPendingBalanceNum,
+      nextCyclePaidAmount,
       updatedAdvanceFormatted,
       updatedDueDate,
       isThisMonthSettled,
@@ -505,6 +525,7 @@ export default function RentView({
   };
 
   const handleCloseReceipt = () => {
+    isSubmittingPaymentRef.current = false;
     setRecordedReceipt(null);
     setActiveScreen('list');
   };
@@ -724,8 +745,16 @@ export default function RentView({
                             ]}
                             activeOpacity={0.75}
                             onPress={() => {
+                              const prefillAmountNum =
+                                room.currentStatus === 'Paid'
+                                  ? parseRupeeAmount(room.monthlyRent)
+                                  : room.numericFullRent;
                               setSelectedRoomId(room.id);
-                              setAmountInput(room.monthlyRent.replace(/^₹\s*/, ''));
+                              setAmountInput(
+                                prefillAmountNum > 0
+                                  ? String(prefillAmountNum)
+                                  : room.monthlyRent.replace(/^₹\s*/, '')
+                              );
                               setShowRoomPicker(false);
                               if (paymentError) setPaymentError(null);
                             }}
@@ -1148,9 +1177,9 @@ export default function RentView({
                 setSearchQuery(txt);
                 setExpandedRoomId(null);
               }}
-              placeholder="Search room, tenant, or floor..."
+              placeholder="Search room, shop, tenant, floor, or place..."
               placeholderTextColor={Palette.textMuted}
-              accessibilityLabel="Search rooms"
+              accessibilityLabel="Search rooms and shops"
             />
             {searchQuery.length > 0 ? (
               <TouchableOpacity
@@ -1183,7 +1212,7 @@ export default function RentView({
               <Text style={[styles.summaryValue, styles.summaryValueTotal]}>
                 {totalRoomsCount}
               </Text>
-              <Text style={styles.summaryLabel}>Total Rooms</Text>
+              <Text style={styles.summaryLabel}>Rooms & Shops</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -1266,7 +1295,7 @@ export default function RentView({
           {/* Individual Room Cards List */}
           {filteredList.length === 0 ? (
             <View style={styles.emptySearchBox}>
-              <Text style={styles.emptySearchText}>No rooms match your search.</Text>
+              <Text style={styles.emptySearchText}>No rooms or shops match your search.</Text>
             </View>
           ) : (
             filteredList.map((room) => {

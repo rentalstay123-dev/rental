@@ -119,6 +119,7 @@ export default function SettingsView({
     settings: ctxSettings,
     isInitialLoading,
     updateSettings,
+    updateSettingsAndRooms,
     clearAllWorkspaceData,
     refreshWorkspace,
   } = useAppData();
@@ -168,7 +169,7 @@ export default function SettingsView({
   const hasUnsavedRuleEdits =
     draftRentCycleDay !== null || draftGracePeriod !== null || draftLateFee !== null;
 
-  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
@@ -297,31 +298,30 @@ export default function SettingsView({
         return;
       }
 
-      if (isPlace) {
-        setPlaces(
-          places.map((pl) => (matchesFloorName(pl, editingFloorOriginal) ? formatted : pl))
-        );
-      } else {
-        const updatedFloors = sortFloorsList(
-          floors.map((fl) => (matchesFloorName(fl, editingFloorOriginal) ? formatted : fl))
-        );
-        setFloors(updatedFloors);
-      }
+      const updatedPlaces = isPlace
+        ? places.map((pl) => (matchesFloorName(pl, editingFloorOriginal) ? formatted : pl))
+        : places;
+      const updatedFloors = isPlace
+        ? floors
+        : sortFloorsList(
+            floors.map((fl) => (matchesFloorName(fl, editingFloorOriginal) ? formatted : fl))
+          );
 
-      // Update floor/place & wing prefix on matching units
-      setRoomsList((prev) =>
-        prev.map((rm) => {
-          if (isShopUnit(rm, places) !== isPlace) return rm;
-          if (!matchesFloorName(getRoomFloor(rm), editingFloorOriginal)) return rm;
-          const wingParts = rm.wing.split('·').map((s) => s.trim());
-          const updatedWing =
-            wingParts.length > 1 ? `${formatted} · ${wingParts.slice(1).join(' · ')}` : formatted;
-          return { ...rm, floor: formatted, wing: updatedWing };
-        })
+      // Update floor/place & wing prefix on matching units atomically with settings
+      void updateSettingsAndRooms(
+        isPlace ? { places: updatedPlaces } : { floors: updatedFloors },
+        (prev) =>
+          prev.map((rm) => {
+            if (isShopUnit(rm, places) !== isPlace) return rm;
+            if (!matchesFloorName(getRoomFloor(rm), editingFloorOriginal)) return rm;
+            const wingParts = rm.wing.split('·').map((s) => s.trim());
+            const updatedWing =
+              wingParts.length > 1 ? `${formatted} · ${wingParts.slice(1).join(' · ')}` : formatted;
+            return { ...rm, floor: formatted, wing: updatedWing };
+          })
       );
 
       setIsFloorModalVisible(false);
-      setStatusNotice(`Updated "${editingFloorOriginal}" to "${formatted}".`);
       return;
     }
 
@@ -342,15 +342,13 @@ export default function SettingsView({
     }
 
     let floorIdx = 0;
-    if (isPlace) {
-      setPlaces([...places, formatted]);
-    } else {
-      const updatedFloors = sortFloorsList([...floors, formatted]);
+    const nextPlaces = isPlace ? [...places, formatted] : places;
+    const nextFloors = isPlace ? floors : sortFloorsList([...floors, formatted]);
+    if (!isPlace) {
       floorIdx = Math.max(
         0,
-        updatedFloors.findIndex((fl) => matchesFloorName(fl, formatted))
+        nextFloors.findIndex((fl) => matchesFloorName(fl, formatted))
       );
-      setFloors(updatedFloors);
     }
 
     const createdRooms: RoomItem[] = [];
@@ -381,34 +379,20 @@ export default function SettingsView({
           members: [],
         });
       }
-      appendRooms(createdRooms);
+      void updateSettingsAndRooms(
+        isPlace ? { places: nextPlaces } : { floors: nextFloors },
+        (prev) => [...prev, ...createdRooms]
+      );
+    } else if (isPlace) {
+      setPlaces(nextPlaces);
+    } else {
+      setFloors(nextFloors);
     }
 
     setFloorNameInput('');
     setNewFloorRoomsCount('');
     setModalError(null);
     setIsFloorModalVisible(false);
-    setStatusNotice(
-      createdRooms.length > 0
-        ? `Added ${formatted} with ${createdRooms.length} ${isPlace
-          ? createdRooms.length === 1
-            ? 'shop'
-            : 'shops'
-          : createdRooms.length === 1
-            ? 'unit'
-            : 'units'
-        } (${createdRooms[0].roomNumber}${createdRooms.length > 1
-          ? ` to ${createdRooms[createdRooms.length - 1].roomNumber}`
-          : ''
-        }).`
-        : isPlace
-          ? `Added place "${formatted}". Next default shop: ${getDefaultNextShopNumber(formatted, rooms)}.`
-          : `Added ${formatted}. First unit will default to ${getDefaultNextRoomNumber(
-            formatted,
-            rooms,
-            floorIdx
-          )}.`
-    );
   };
 
   const handleDeleteFloor = (floorName: string) => {
@@ -419,12 +403,10 @@ export default function SettingsView({
 
     if (roomsToDelete.length > 0) {
       void removeRooms(roomsToDelete, { floors: nextFloors });
-      setStatusNotice(`Deleted ${floorName} and ${roomsToDelete.length} room(s).`);
       return;
     }
 
     setFloors(nextFloors);
-    setStatusNotice(`Deleted ${floorName}.`);
   };
 
   const handleDeletePlace = (placeName: string) => {
@@ -435,12 +417,10 @@ export default function SettingsView({
 
     if (shopsToDelete.length > 0) {
       void removeRooms(shopsToDelete, { places: nextPlaces });
-      setStatusNotice(`Deleted ${placeName} and ${shopsToDelete.length} unit(s).`);
       return;
     }
 
     setPlaces(nextPlaces);
-    setStatusNotice(`Deleted ${placeName}.`);
   };
 
   // --- ROOM TYPE HANDLERS ---
@@ -514,7 +494,6 @@ export default function SettingsView({
 
       setModalError(null);
       setIsRoomTypeModalVisible(false);
-      setStatusNotice(`Updated "${cleanName}" defaults (${nextDefaultsEntry.rent} / ${nextDefaultsEntry.deposit}).`);
       return;
     }
 
@@ -536,7 +515,6 @@ export default function SettingsView({
     setRoomTypeNameInput('');
     setModalError(null);
     setIsRoomTypeModalVisible(false);
-    setStatusNotice(`"${cleanName}" added to room types.`);
   };
 
   const handleDeleteRoomType = (roomType: string) => {
@@ -586,7 +564,6 @@ export default function SettingsView({
       );
       setModalError(null);
       setIsReasonModalVisible(false);
-      setStatusNotice(`Updated "${editingReasonOriginal}" to "${cleanReason}".`);
       return;
     }
 
@@ -598,7 +575,6 @@ export default function SettingsView({
     setReasonNameInput('');
     setModalError(null);
     setIsReasonModalVisible(false);
-    setStatusNotice(`"${cleanReason}" added to maintenance reasons.`);
   };
 
   const handleDeleteReason = (reason: string) => {
@@ -787,7 +763,6 @@ export default function SettingsView({
       void upsertSingleRoom(updatedRoom);
       setIsRoomModalVisible(false);
       setModalError(null);
-      setStatusNotice(`Updated ${updatedRoom.roomNumber} (${newRoomFloor}).`);
       return;
     }
 
@@ -830,12 +805,10 @@ export default function SettingsView({
     setIsRoomTypeDropdownOpen(false);
     setModalError(null);
     setIsRoomModalVisible(false);
-    setStatusNotice(`${newRoom.roomNumber} added to ${newRoomFloor}.`);
   };
 
   const handleDeleteRoom = (room: RoomItem) => {
     void removeRoom(room);
-    setStatusNotice(`Deleted ${room.roomNumber} (${getRoomFloor(room)}).`);
   };
 
   // --- RENT COLLECTION RULES HANDLER ---
@@ -852,13 +825,64 @@ export default function SettingsView({
     setDraftRentCycleDay(null);
     setDraftGracePeriod(null);
     setDraftLateFee(null);
-    setStatusNotice('Rental preferences saved and synced.');
   };
 
   const sortedSettingsRooms = React.useMemo(
     () => [...rooms].sort(sortRoomNumbers),
     [rooms]
   );
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredFloors = React.useMemo(() => {
+    if (!normalizedSearch) return floors;
+    return floors.filter((fl) => {
+      if (fl.toLowerCase().includes(normalizedSearch)) return true;
+      return rooms.some(
+        (r) =>
+          !isShopUnit(r, places) &&
+          matchesFloorName(getRoomFloor(r), fl) &&
+          (r.roomNumber.toLowerCase().includes(normalizedSearch) ||
+            r.type.toLowerCase().includes(normalizedSearch) ||
+            r.members.some((m) => m.name.toLowerCase().includes(normalizedSearch)))
+      );
+    });
+  }, [floors, rooms, places, normalizedSearch]);
+
+  const filteredPlaces = React.useMemo(() => {
+    if (!normalizedSearch) return places;
+    return places.filter((pl) => {
+      if (pl.toLowerCase().includes(normalizedSearch)) return true;
+      return rooms.some(
+        (r) =>
+          isShopUnit(r, places) &&
+          matchesFloorName(getRoomFloor(r), pl) &&
+          (r.roomNumber.toLowerCase().includes(normalizedSearch) ||
+            r.members.some((m) => m.name.toLowerCase().includes(normalizedSearch)))
+      );
+    });
+  }, [places, rooms, normalizedSearch]);
+
+  const filteredRoomTypes = React.useMemo(() => {
+    if (!normalizedSearch) return roomTypes;
+    return roomTypes.filter((t) => t.toLowerCase().includes(normalizedSearch));
+  }, [roomTypes, normalizedSearch]);
+
+  const filteredSettingsRooms = React.useMemo(() => {
+    if (!normalizedSearch) return sortedSettingsRooms;
+    return sortedSettingsRooms.filter(
+      (rm) =>
+        rm.roomNumber.toLowerCase().includes(normalizedSearch) ||
+        getRoomFloor(rm).toLowerCase().includes(normalizedSearch) ||
+        rm.wing.toLowerCase().includes(normalizedSearch) ||
+        rm.type.toLowerCase().includes(normalizedSearch) ||
+        rm.status.toLowerCase().includes(normalizedSearch) ||
+        rm.members.some(
+          (m) =>
+            m.name.toLowerCase().includes(normalizedSearch) ||
+            m.phone.toLowerCase().includes(normalizedSearch)
+        )
+    );
+  }, [sortedSettingsRooms, normalizedSearch]);
 
   const isModalSelectedPlace = isLocationAPlace(newRoomFloor);
   const selectedFloorCountInModal = rooms.filter((r) =>
@@ -923,153 +947,43 @@ export default function SettingsView({
           ) : (
             <>
 
-              {statusNotice ? (
-                <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeBannerText}>{statusNotice}</Text>
-                  <TouchableOpacity onPress={() => setStatusNotice(null)}>
-                    <Text style={styles.noticeDismissText}>Dismiss</Text>
+              {/* Search Bar */}
+              <View style={styles.searchBarBox}>
+                <Feather name="search" size={Typography.iconSize.sm} color={Palette.primary} />
+                <TextInput
+                  style={styles.searchInput}
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search floors, places, room types, or units..."
+                  placeholderTextColor={Palette.textMuted}
+                  accessibilityLabel="Search settings"
+                />
+                {searchQuery.length > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => setSearchQuery('')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                  >
+                    <Feather name="x" size={Typography.iconSize.sm} color={Palette.textSecondary} />
                   </TouchableOpacity>
-                </View>
-              ) : null}
-
-              {/* Section: Floors Management */}
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>FLOORS</Text>
-                <TouchableOpacity
-                  style={styles.addAptButton}
-                  onPress={handleOpenAddFloorModal}
-                  activeOpacity={0.7}
-                >
-                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-                  <Text style={styles.addAptButtonText}>Add Floor</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.apartmentsCard}>
-                {floors.length === 0 ? (
-                  <View style={styles.emptySettingsRow}>
-                    <Text style={styles.emptySettingsText}>
-                      No floors added yet. Tap + Add Floor to add floors.
-                    </Text>
-                  </View>
-                ) : (
-                floors.map((floorName, idx) => {
-                  const isLast = idx === floors.length - 1;
-                  const floorRooms = rooms.filter(
-                    (r) => !isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), floorName)
-                  );
-                  const nextDefaultRoom = getDefaultNextRoomNumber(floorName, rooms, idx);
-
-                  return (
-                    <React.Fragment key={floorName}>
-                      <View style={styles.apartmentItemRow}>
-                        <View style={styles.aptIconCircle}>
-                          <Feather name="layers" size={Typography.iconSize.base} color={Palette.accentText} />
-                        </View>
-
-                        <View style={styles.aptDetailsCol}>
-                          <Text style={styles.aptNameText}>{floorName}</Text>
-                          <Text style={styles.aptSubText}>
-                            {floorRooms.length} {floorRooms.length === 1 ? 'unit' : 'units'} · Next default: {nextDefaultRoom}
-                          </Text>
-                        </View>
-
-                        <View style={styles.rowActions}>
-                          <TouchableOpacity
-                            style={styles.iconActionBtn}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            onPress={() => handleOpenEditFloorModal(floorName)}
-                          >
-                            <Feather name="edit-2" size={15} color={Palette.primary} />
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.iconActionBtn}
-                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                            onPress={() => handleDeleteFloor(floorName)}
-                          >
-                            <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                      {!isLast && <View style={styles.divider} />}
-                    </React.Fragment>
-                  );
-                }))}
-              </View>
-
-              {/* Section: Places Management (For Shop / Commercial Locations) */}
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>PLACES</Text>
-                <TouchableOpacity
-                  style={styles.addAptButton}
-                  onPress={handleOpenAddPlaceModal}
-                  activeOpacity={0.7}
-                >
-                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
-                  <Text style={styles.addAptButtonText}>Add Place</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.apartmentsCard}>
-                {places.length === 0 ? (
-                  <View style={styles.emptySettingsRow}>
-                    <Text style={styles.emptySettingsText}>
-                      No places added yet. Tap + Add Place to organize shops by location.
-                    </Text>
-                  </View>
-                ) : (
-                  places.map((placeName, idx) => {
-                    const isLast = idx === places.length - 1;
-                    const placeShops = rooms.filter(
-                      (r) => isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), placeName)
-                    );
-                    const nextDefaultShop = getDefaultNextShopNumber(placeName, rooms);
-
-                    return (
-                      <React.Fragment key={placeName}>
-                        <View style={styles.apartmentItemRow}>
-                          <View style={styles.aptIconCircle}>
-                            <Feather name="map-pin" size={Typography.iconSize.base} color={Palette.accentText} />
-                          </View>
-
-                          <View style={styles.aptDetailsCol}>
-                            <Text style={styles.aptNameText}>{placeName}</Text>
-                            <Text style={styles.aptSubText}>
-                              {placeShops.length} {placeShops.length === 1 ? 'shop' : 'shops'} · Next default: {nextDefaultShop}
-                            </Text>
-                          </View>
-
-                          <View style={styles.rowActions}>
-                            <TouchableOpacity
-                              style={styles.iconActionBtn}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              onPress={() => handleOpenEditPlaceModal(placeName)}
-                            >
-                              <Feather name="edit-2" size={15} color={Palette.primary} />
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={styles.iconActionBtn}
-                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                              onPress={() => handleDeletePlace(placeName)}
-                            >
-                              <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                        {!isLast && <View style={styles.divider} />}
-                      </React.Fragment>
-                    );
-                  })
-                )}
+                ) : null}
               </View>
 
               {/* Section: Room Types Management */}
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>ROOM TYPES </Text>
+                <TouchableOpacity
+                  onPress={handleOpenAddRoomTypeModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Text style={styles.sectionTitle}>ROOM TYPES</Text>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.addAptButton}
                   onPress={handleOpenAddRoomTypeModal}
                   activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
                   <Text style={styles.addAptButtonText}>Add Room Type</Text>
@@ -1077,15 +991,21 @@ export default function SettingsView({
               </View>
 
               <View style={styles.apartmentsCard}>
-                {roomTypes.length === 0 ? (
-                  <View style={styles.emptySettingsRow}>
+                {filteredRoomTypes.length === 0 ? (
+                  <TouchableOpacity
+                    style={styles.emptySettingsRow}
+                    onPress={handleOpenAddRoomTypeModal}
+                    activeOpacity={0.7}
+                  >
                     <Text style={styles.emptySettingsText}>
-                      No room types added yet. Tap + Add Room Type to add one.
+                      {normalizedSearch
+                        ? 'No room types match your search.'
+                        : 'No room types added yet. Tap here or + Add Room Type to add one.'}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 ) : (
-                roomTypes.map((type, idx) => {
-                  const isLast = idx === roomTypes.length - 1;
+                filteredRoomTypes.map((type, idx) => {
+                  const isLast = idx === filteredRoomTypes.length - 1;
                   const countForType = rooms.filter(
                     (r) =>
                       !isShopUnit(r, places) &&
@@ -1131,13 +1051,177 @@ export default function SettingsView({
                 }))}
               </View>
 
+              {/* Section: Places Management (For Shop / Commercial Locations) */}
+              <View style={styles.sectionHeaderRow}>
+                <TouchableOpacity
+                  onPress={handleOpenAddPlaceModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Text style={styles.sectionTitle}>PLACES</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddPlaceModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Place</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.apartmentsCard}>
+                {filteredPlaces.length === 0 ? (
+                  <TouchableOpacity
+                    style={styles.emptySettingsRow}
+                    onPress={handleOpenAddPlaceModal}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.emptySettingsText}>
+                      {normalizedSearch
+                        ? 'No places match your search.'
+                        : 'No places added yet. Tap here or + Add Place to organize shops by location.'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  filteredPlaces.map((placeName, idx) => {
+                    const isLast = idx === filteredPlaces.length - 1;
+                    const placeShops = rooms.filter(
+                      (r) => isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), placeName)
+                    );
+                    const nextDefaultShop = getDefaultNextShopNumber(placeName, rooms);
+
+                    return (
+                      <React.Fragment key={placeName}>
+                        <View style={styles.apartmentItemRow}>
+                          <View style={styles.aptIconCircle}>
+                            <Feather name="map-pin" size={Typography.iconSize.base} color={Palette.accentText} />
+                          </View>
+
+                          <View style={styles.aptDetailsCol}>
+                            <Text style={styles.aptNameText}>{placeName}</Text>
+                            <Text style={styles.aptSubText}>
+                              {placeShops.length} {placeShops.length === 1 ? 'shop' : 'shops'} · Next default: {nextDefaultShop}
+                            </Text>
+                          </View>
+
+                          <View style={styles.rowActions}>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleOpenEditPlaceModal(placeName)}
+                            >
+                              <Feather name="edit-2" size={15} color={Palette.primary} />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.iconActionBtn}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              onPress={() => handleDeletePlace(placeName)}
+                            >
+                              <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                        {!isLast && <View style={styles.divider} />}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </View>
+
+              {/* Section: Floors Management */}
+              <View style={styles.sectionHeaderRow}>
+                <TouchableOpacity
+                  onPress={handleOpenAddFloorModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Text style={styles.sectionTitle}>FLOORS</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.addAptButton}
+                  onPress={handleOpenAddFloorModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
+                  <Text style={styles.addAptButtonText}>Add Floor</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.apartmentsCard}>
+                {filteredFloors.length === 0 ? (
+                  <TouchableOpacity
+                    style={styles.emptySettingsRow}
+                    onPress={handleOpenAddFloorModal}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.emptySettingsText}>
+                      {normalizedSearch
+                        ? 'No floors match your search.'
+                        : 'No floors added yet. Tap here or + Add Floor to add floors.'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                filteredFloors.map((floorName, idx) => {
+                  const isLast = idx === filteredFloors.length - 1;
+                  const floorRooms = rooms.filter(
+                    (r) => !isShopUnit(r, places) && matchesFloorName(getRoomFloor(r), floorName)
+                  );
+                  const nextDefaultRoom = getDefaultNextRoomNumber(floorName, rooms, idx);
+
+                  return (
+                    <React.Fragment key={floorName}>
+                      <View style={styles.apartmentItemRow}>
+                        <View style={styles.aptIconCircle}>
+                          <Feather name="layers" size={Typography.iconSize.base} color={Palette.accentText} />
+                        </View>
+
+                        <View style={styles.aptDetailsCol}>
+                          <Text style={styles.aptNameText}>{floorName}</Text>
+                          <Text style={styles.aptSubText}>
+                            {floorRooms.length} {floorRooms.length === 1 ? 'unit' : 'units'} · Next default: {nextDefaultRoom}
+                          </Text>
+                        </View>
+
+                        <View style={styles.rowActions}>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleOpenEditFloorModal(floorName)}
+                          >
+                            <Feather name="edit-2" size={15} color={Palette.primary} />
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.iconActionBtn}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            onPress={() => handleDeleteFloor(floorName)}
+                          >
+                            <Feather name="trash-2" size={16} color={Palette.status.overdue.text} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                      {!isLast && <View style={styles.divider} />}
+                    </React.Fragment>
+                  );
+                }))}
+              </View>
+
               {/* Section: Units Management (Rooms across Floors & Places) */}
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>UNITS LIST</Text>
+                <TouchableOpacity
+                  onPress={handleOpenAddRoomModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Text style={styles.sectionTitle}>UNITS LIST</Text>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.addAptButton}
                   onPress={handleOpenAddRoomModal}
                   activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
                   <Text style={styles.addAptButtonText}>Add Room</Text>
@@ -1145,15 +1229,21 @@ export default function SettingsView({
               </View>
 
               <View style={styles.apartmentsCard}>
-                {sortedSettingsRooms.length === 0 ? (
-                  <View style={styles.emptySettingsRow}>
+                {filteredSettingsRooms.length === 0 ? (
+                  <TouchableOpacity
+                    style={styles.emptySettingsRow}
+                    onPress={handleOpenAddRoomModal}
+                    activeOpacity={0.7}
+                  >
                     <Text style={styles.emptySettingsText}>
-                      No rooms configured yet. Tap + Add Room to add one under a Floor or Place.
+                      {normalizedSearch
+                        ? 'No rooms or shops match your search.'
+                        : 'No rooms configured yet. Tap here or + Add Room to add one under a Floor or Place.'}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 ) : (
-                  sortedSettingsRooms.map((rm, idx) => {
-                    const isLast = idx === sortedSettingsRooms.length - 1;
+                  filteredSettingsRooms.map((rm, idx) => {
+                    const isLast = idx === filteredSettingsRooms.length - 1;
                     const isOccupied = rm.status === 'Occupied';
                     const isRentDue = rm.status === 'Rent due';
                     const isVacant = rm.status === 'Vacant';
@@ -1217,11 +1307,18 @@ export default function SettingsView({
 
               {/* Section: Maintenance Reasons */}
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>MAINTENANCE REASONS</Text>
+                <TouchableOpacity
+                  onPress={handleOpenAddReasonModal}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Text style={styles.sectionTitle}>MAINTENANCE REASONS</Text>
+                </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.addAptButton}
                   onPress={handleOpenAddReasonModal}
                   activeOpacity={0.7}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
                   <Feather name="plus" size={Typography.iconSize.sm} color={Palette.accentText} style={{ marginRight: 4 }} />
                   <Text style={styles.addAptButtonText}>Add Reason</Text>
@@ -1281,7 +1378,6 @@ export default function SettingsView({
                         onPress={() => {
                           setDraftRentCycleDay(null);
                           void updateSettings({ rentCycleDay: preset });
-                          setStatusNotice(`Rent due cycle set to ${preset}.`);
                         }}
                       >
                         <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
@@ -1310,7 +1406,6 @@ export default function SettingsView({
                         onPress={() => {
                           setDraftGracePeriod(null);
                           void updateSettings({ gracePeriod: preset });
-                          setStatusNotice(`Grace period set to ${preset}.`);
                         }}
                       >
                         <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
@@ -1403,7 +1498,6 @@ export default function SettingsView({
                       onConfirm: () => {
                         setConfirmDialog(null);
                         void clearAllWorkspaceData();
-                        setStatusNotice('All workspace records cleared.');
                       },
                     })
                   }
@@ -1665,7 +1759,15 @@ export default function SettingsView({
                     </View>
                   ) : null}
 
-                  <Text style={styles.inputLabel}>Place*</Text>
+                  <Text style={styles.inputLabel}>
+                    {isModalSelectedPlace
+                      ? 'Place *'
+                      : places.length > 0 && floors.length > 0
+                        ? 'Floor / Place *'
+                        : places.length > 0
+                          ? 'Place *'
+                          : 'Floor *'}
+                  </Text>
                   <TouchableOpacity
                     style={styles.dropdownSelector}
                     onPress={() => {
@@ -2146,29 +2248,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: Typography.fontSize.sm,
   },
-  noticeBanner: {
+  searchBarBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: Palette.surface,
+    borderRadius: Radius.sm,
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: 5,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    marginBottom: 14,
+    marginBottom: 16,
     gap: 10,
   },
-  noticeBannerText: {
+  searchInput: {
     flex: 1,
-    fontSize: Typography.fontSize.sm,
+    fontSize: Typography.fontSize.base,
     color: Palette.text,
-    fontWeight: '600',
-  },
-  noticeDismissText: {
-    fontSize: Typography.fontSize.caption,
-    color: Palette.accentText,
-    fontWeight: '700',
+    padding: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -2185,6 +2281,9 @@ const styles = StyleSheet.create({
   addAptButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    marginRight: -8,
   },
   addAptButtonText: {
     fontSize: Typography.fontSize.caption,
