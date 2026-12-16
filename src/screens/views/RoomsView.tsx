@@ -191,6 +191,24 @@ export const matchesFloorName = (a?: string, b?: string): boolean => {
   return false;
 };
 
+/**
+ * The wing part of a room's location, without the floor. Owner-made rooms store
+ * "Floor 1 · A Wing"; dev-portal and imported rooms store just "A Wing".
+ */
+export const getRoomWingSuffix = (room: RoomItem): string => {
+  const floor = getRoomFloor(room).toLowerCase();
+  const rawFloor = (room.floor || '').trim().toLowerCase();
+  return (room.wing || '')
+    .split('·')
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part) return false;
+      const lower = part.toLowerCase();
+      return lower !== floor && lower !== rawFloor && formatFloorLabel(part).toLowerCase() !== floor;
+    })
+    .join(' · ');
+};
+
 export const getRoomFloor = (room: RoomItem): string => {
   if (room.floor && room.floor.trim()) {
     return formatFloorLabel(room.floor);

@@ -34,6 +34,7 @@ import {
   getDefaultNextRoomNumber,
   getDefaultNextShopNumber,
   getRoomFloor,
+  getRoomWingSuffix,
   isShopUnit,
   matchesFloorName,
   sortRoomNumbers,
@@ -316,9 +317,8 @@ export default function SettingsView({
           prev.map((rm) => {
             if (isShopUnit(rm, places) !== isPlace) return rm;
             if (!matchesFloorName(getRoomFloor(rm), editingFloorOriginal)) return rm;
-            const wingParts = rm.wing.split('·').map((s) => s.trim());
-            const updatedWing =
-              wingParts.length > 1 ? `${formatted} · ${wingParts.slice(1).join(' · ')}` : formatted;
+            const suffix = getRoomWingSuffix(rm);
+            const updatedWing = suffix ? `${formatted} · ${suffix}` : formatted;
             return { ...rm, floor: formatted, wing: updatedWing };
           })
       );
@@ -617,8 +617,7 @@ export default function SettingsView({
 
   const handleOpenEditRoomModal = (room: RoomItem) => {
     const roomFloor = getRoomFloor(room);
-    const wingParts = room.wing.split('·').map((s) => s.trim());
-    const wingSuffix = wingParts.length > 1 ? wingParts.slice(1).join(' · ') : '';
+    const wingSuffix = getRoomWingSuffix(room);
     const primary = room.members[0];
 
     setEditingRoomId(room.id);

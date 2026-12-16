@@ -1218,6 +1218,20 @@ export async function fetchUserRole(uid: string): Promise<UserRole | null> {
  * view. Staff (tenant_operator/support/billing) do not own a workspace row, so we
  * map their active tenant membership to the tenant's owner workspace.
  */
+/**
+ * Gives an owner who signed up in the app the same property record the dev portal
+ * creates (listed in the dev portal, has a subscription, residents can link to it).
+ * The server only acts for a plain owner without one; otherwise it does nothing.
+ */
+export async function ensureOwnerProperty(uid: string): Promise<void> {
+  if (uid.startsWith('local-')) return;
+  try {
+    await supabase.rpc('ensure_owner_property');
+  } catch {
+    // Not critical for using the app; it is tried again at the next sign-in.
+  }
+}
+
 export async function resolveWorkspaceOwnerId(uid: string): Promise<string | null> {
   try {
     const { data: memberships } = await supabase

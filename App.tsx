@@ -8,6 +8,7 @@ import {
   clearLocalUserData,
   fetchUserRole,
   purgeLegacyMockStorage,
+  ensureOwnerProperty,
   resolveWorkspaceOwnerId,
 } from './src/services/supabaseService';
 import {
@@ -90,6 +91,8 @@ export default function App() {
     if (TENANT_SCOPED_ROLES.includes(user.role)) {
       const resolved = await resolveWorkspaceOwnerId(user.uid);
       if (resolved) effectiveWorkspaceId = resolved;
+    } else if (user.role === 'owner' || user.role === 'admin') {
+      void ensureOwnerProperty(user.uid);
     }
     setWorkspaceOwnerId(effectiveWorkspaceId);
     setCurrentUser(user);
