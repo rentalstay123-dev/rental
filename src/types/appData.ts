@@ -379,6 +379,8 @@ export interface ResidentRoomFromOwner {
   /** The owner's rent cycle day setting. */
   rentCycleDay: string | null;
   gracePeriod: string | null;
+  /** The owner's "Maintenance reasons" from Settings: the categories residents pick from. */
+  maintenanceReasons?: string[] | null;
   ownerContact: Partial<CustomerOwnerContact> | null;
   /** Raw caretaker from the RPC; merged into ownerContact when parsed. */
   caretaker?: { name?: string; phone?: string; role?: string } | null;

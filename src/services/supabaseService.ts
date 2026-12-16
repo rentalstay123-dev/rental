@@ -486,6 +486,9 @@ export async function fetchResidentRoomFromOwner(): Promise<ResidentRoomFromOwne
     rentMeta: value.rentMeta && typeof value.rentMeta === 'object' ? value.rentMeta : null,
     rentCycleDay: typeof value.rentCycleDay === 'string' ? value.rentCycleDay : null,
     gracePeriod: typeof value.gracePeriod === 'string' ? value.gracePeriod : null,
+    maintenanceReasons: Array.isArray(value.maintenanceReasons)
+      ? value.maintenanceReasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '')
+      : null,
     ownerContact: (() => {
       const base =
         value.ownerContact && typeof value.ownerContact === 'object'

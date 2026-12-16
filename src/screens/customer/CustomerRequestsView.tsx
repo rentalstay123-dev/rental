@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -30,16 +30,11 @@ interface CustomerRequestsViewProps {
 
 type RequestFilter = 'All' | ServiceRequestStatus;
 
-const CATEGORIES = Array.from(
-  new Set([
-    ...INITIAL_MAINTENANCE_REASONS,
-    'Carpentry',
-    'Cleaning',
-    'Appliance',
-    'General',
-    'Other',
-  ])
-);
+/** The owner's own categories when they've set them; otherwise the standard list. */
+function buildCategories(ownerReasons: string[]): string[] {
+  const base = ownerReasons.length > 0 ? ownerReasons : INITIAL_MAINTENANCE_REASONS;
+  return Array.from(new Set([...base, 'General', 'Other']));
+}
 
 /** A notice the owner sent to every room: residents read it but can't close or delete it. */
 function isOwnerNotice(req: { fromOwner?: boolean; roomNumber?: string }) {
@@ -67,7 +62,9 @@ export default function CustomerRequestsView({
     updateServiceRequestStatus,
     deleteServiceRequest,
     refreshWorkspace,
+    ownerRequestCategories,
   } = useCustomerData();
+  const CATEGORIES = useMemo(() => buildCategories(ownerRequestCategories), [ownerRequestCategories]);
   const { requests, room, profile } = data;
   const fixedRoomNumber = profile.roomNumber?.trim() || room.roomNumber || 'Room 102';
 
@@ -97,7 +94,7 @@ export default function CustomerRequestsView({
     setDescInput('');
     setFormError(null);
     setIsNewModalOpen(true);
-  }, []);
+  }, [CATEGORIES]);
 
   const onRefresh = React.useCallback(async () => {
     setRefreshing(true);

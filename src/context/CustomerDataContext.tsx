@@ -71,6 +71,8 @@ export interface AddDocumentInput {
 interface CustomerDataContextValue {
   uid: string;
   data: CustomerWorkspaceData;
+  /** Request categories set by the property owner (Settings > Maintenance reasons), if any. */
+  ownerRequestCategories: string[];
   isInitialLoading: boolean;
   syncError: string | null;
   dismissSyncError: () => void;
@@ -812,6 +814,7 @@ export function CustomerDataProvider({
     () => ({
       uid,
       data: dataWithRules,
+      ownerRequestCategories: ownerRoom?.maintenanceReasons ?? [],
       isInitialLoading,
       syncError,
       dismissSyncError,
@@ -832,6 +835,7 @@ export function CustomerDataProvider({
     [
       uid,
       dataWithRules,
+      ownerRoom,
       isInitialLoading,
       syncError,
       dismissSyncError,

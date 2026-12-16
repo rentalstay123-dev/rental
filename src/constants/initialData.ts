@@ -8,19 +8,6 @@ import type {
   WorkspaceSettings,
 } from '../types/appData';
 
-export const SAMPLE_AVATARS = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&q=80',
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&q=80',
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&q=80',
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80',
-];
-
-export const SAMPLE_DOCUMENTS = [
-  'Aadhaar_ID_Proof.pdf',
-  'PAN_Verification.pdf',
-  'Passport_Copy.pdf',
-];
-
 export const INITIAL_ROOM_TYPES: string[] = [
   '1 BHK',
   '2 BHK',
