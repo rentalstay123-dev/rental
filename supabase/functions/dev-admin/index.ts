@@ -134,12 +134,15 @@ Deno.serve(async (req: Request) => {
           (u.email || '').toLowerCase() === String(ownerEmail).trim().toLowerCase()
       );
       if (existing) {
-        ownerUserId = existing.id;
-        const { error: updErr } = await adminClient.auth.admin.updateUserById(ownerUserId, {
-          password: providedPassword,
-        });
-        if (updErr) throw updErr;
-        ownerTempPassword = providedPassword;
+        // Never take over an existing account: resetting its password and overwriting
+        // its workspace profile would lock out (and wipe bank details of) a real owner.
+        return jsonResp(
+          {
+            error:
+              'This email already has an account. Use a new email for a new property, or ask the platform team to link the existing owner.',
+          },
+          409
+        );
       } else {
         const { data: createdUser, error: createErr } = await adminClient.auth.admin.createUser({
           email: String(ownerEmail).trim(),
@@ -371,6 +374,32 @@ Deno.serve(async (req: Request) => {
         (u: { email?: string; id: string }) => (u.email || '').toLowerCase() === email
       );
       if (existing) {
+        // Only reset the password of someone already in this property. Otherwise any
+        // property admin could take over another owner's (or a platform admin's) account.
+        const { data: sameTenant } = await adminClient
+          .from('tenant_members')
+          .select('user_id')
+          .eq('tenant_id', targetTenantId)
+          .eq('user_id', existing.id)
+          .maybeSingle();
+        const { data: existingRole } = await adminClient
+          .from('user_roles')
+          .select('role')
+          .eq('user_id', existing.id)
+          .maybeSingle();
+        const { data: ownsOtherTenant } = await adminClient
+          .from('tenants')
+          .select('id')
+          .eq('owner_user_id', existing.id)
+          .neq('id', targetTenantId)
+          .limit(1)
+          .maybeSingle();
+        if (!sameTenant || existingRole?.role === 'platform_admin' || ownsOtherTenant) {
+          return jsonResp(
+            { error: 'This email already has an account elsewhere. Use a different email.' },
+            409
+          );
+        }
         userId = existing.id;
         const { error: updErr } = await adminClient.auth.admin.updateUserById(userId, {
           password,
