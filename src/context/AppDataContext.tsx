@@ -797,6 +797,8 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
 
   useEffect(() => {
     if (isInitialLoading || uid.startsWith('local-') || rooms.length === 0) return;
+    // Runs again whenever rooms or rent records arrive (cache, download, live update);
+    // once a record is up to date nothing changes, so it does not loop.
     const t = setTimeout(() => {
       const today = new Date(rentClockDay);
       const cycleDay = settingsRef.current.rentCycleDay;
@@ -826,7 +828,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       });
     }, 0);
     return () => clearTimeout(t);
-  }, [uid, isInitialLoading, rooms.length, rentClockDay, settings.rentCycleDay, persistSafe]);
+  }, [uid, isInitialLoading, rooms, rentMetaByRoomId, rentClockDay, settings.rentCycleDay, persistSafe]);
 
   const saveDepositOverride = useCallback(
     async (roomNumber: string, override: RoomDepositOverride) => {

@@ -83,9 +83,12 @@ const ownerMemoryCache = new Map<string, OwnerWorkspaceRow>();
 const customerMemoryCache = new Map<string, CustomerWorkspaceData>();
 const ownerMutationQueues = new Map<string, Promise<void>>();
 const ownerPendingMutationCounts = new Map<string, number>();
+/** Bumped on every local write, so a download that started before it is not applied. */
+const ownerMutationSeq = new Map<string, number>();
 
 function enqueueOwnerMutation(uid: string, task: () => Promise<void>): Promise<void> {
   ownerPendingMutationCounts.set(uid, (ownerPendingMutationCounts.get(uid) ?? 0) + 1);
+  ownerMutationSeq.set(uid, (ownerMutationSeq.get(uid) ?? 0) + 1);
   const previous = ownerMutationQueues.get(uid) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(task);
   const settled = next.finally(() => {
@@ -714,11 +717,18 @@ export function subscribeUserWorkspace(
   // 2. Fetch authoritative remote Supabase workspace
   void (async () => {
     try {
-      const { data, error } = await supabase
-        .from('workspaces')
-        .select('*')
-        .eq('user_id', uid)
-        .maybeSingle();
+      // If this client saves something while the download is in flight, the download
+      // is older than what we have: wait for the saves and download again.
+      let data: unknown = null;
+      let error: { message: string } | null = null;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await (ownerMutationQueues.get(uid) ?? Promise.resolve()).catch(() => {});
+        const seqBefore = ownerMutationSeq.get(uid) ?? 0;
+        const res = await supabase.from('workspaces').select('*').eq('user_id', uid).maybeSingle();
+        data = res.data;
+        error = res.error;
+        if (error || (ownerMutationSeq.get(uid) ?? 0) === seqBefore) break;
+      }
 
       if (isCancelled) return;
       if (error) {

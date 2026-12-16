@@ -381,6 +381,16 @@ export function deriveRoomRentList(
         }
       }
 
+      // A paid room shows when rent is next needed: the next rent day, or later if the
+      // owner's record already moved it further.
+      let displayDueDate = meta?.dueDate ?? defaultDue;
+      if (currentStatus === 'Paid' && meta?.lastChargedCycle) {
+        const nextLabel = cycleDueLabel(nextCycleKey(meta.lastChargedCycle), rentCycleDay);
+        const stored = parseShortDate(meta.dueDate);
+        const next = parseShortDate(nextLabel);
+        if (!stored || (next && next > stored)) displayDueDate = nextLabel;
+      }
+
       return {
         id: room.id,
         roomNumber: room.roomNumber,
@@ -393,7 +403,7 @@ export function deriveRoomRentList(
         pendingBalance: formatRupeeAmount(numericPendingBalance),
         numericPendingBalance,
         advancePayment: meta?.advancePayment ?? '₹0',
-        dueDate: meta?.dueDate ?? defaultDue,
+        dueDate: displayDueDate,
         paymentCycle: meta?.paymentCycle ?? defaultCycle,
         currentStatus,
         statusBadgeText,

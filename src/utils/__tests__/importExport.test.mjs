@@ -421,6 +421,9 @@ test('rent falls due on the rent day, advance first, Overdue after grace', () =>
   assert.equal(marked.meta.dueDate, '16 Dec 2026');
   const markedList = deriveRoomRentList([room], { r1: marked.meta }, 'Monthly', '1st of every month', new Date(2026, 11, 18), '5 days');
   assert.equal(markedList[0].currentStatus, 'Due');
+  // A paid room shows the next rent day as its due date.
+  const paidList = deriveRoomRentList([room], { r1: { ...first.meta, dueDate: '16 Dec 2026' } }, 'Monthly', '1st of every month', new Date(2026, 11, 17));
+  assert.equal(paidList[0].dueDate, '01 Jan 2027');
   // Vacant rooms are never charged.
   const vacant = applyRentCycles({ ...room, status: 'Vacant' }, first.meta, new Date(2027, 2, 1), '1st of every month');
   assert.equal(vacant.changed, false);
