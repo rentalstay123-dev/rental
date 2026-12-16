@@ -665,7 +665,9 @@ export function CustomerDataProvider({
         [{ ...ownerRoom.ownerRoom, members: ownerRoom.ownerRoom.members ?? [] }],
         ownerRoom.rentMeta ? { [ownerRoom.ownerRoom.id]: ownerRoom.rentMeta } : {},
         'Monthly',
-        ownerRoom.rentCycleDay ?? undefined
+        ownerRoom.rentCycleDay ?? undefined,
+        new Date(),
+        ownerRoom.gracePeriod ?? undefined
       )[0];
       if (ownerRent) {
         monthlyRent = ownerRent.monthlyRent;
@@ -677,6 +679,7 @@ export function CustomerDataProvider({
           paymentCycle: ownerRent.paymentCycle,
           currentStatus: ownerRent.currentStatus,
           statusBadgeText: ownerRent.statusBadgeText,
+          amountDue: formatRupeeAmount(ownerRent.numericFullRent),
           history: ownerRent.history,
         };
       }

@@ -60,7 +60,12 @@ export default function CustomerPaymentsView({
   const baseRentNum = parseRupeeAmount(room.monthlyRent);
   const maintNum = parseRupeeAmount(rentMeta.maintenanceAmount);
   const advanceNum = parseRupeeAmount(rentMeta.advancePayment);
-  const totalDueNum = isDue ? Math.max(0, baseRentNum + maintNum - advanceNum) : 0;
+  // Same amount the owner sees as due (rent, maintenance and any old balance).
+  const totalDueNum = !isDue
+    ? 0
+    : rentMeta.amountDue != null
+      ? parseRupeeAmount(rentMeta.amountDue)
+      : Math.max(0, baseRentNum + maintNum - advanceNum);
 
   const isDepositPaid = deposit.status === 'Held' || deposit.status === 'Paid';
   // Payment reported to the owner, waiting for them to record it.

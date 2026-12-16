@@ -289,7 +289,10 @@ export default function RentView({
     isInitialLoading,
     recordRentPayment,
     refreshWorkspace,
+    markRoomRentDue,
   } = useAppData();
+  // Two-step confirm for "Mark as due" so a stray tap does not add a charge.
+  const [confirmDueRoomId, setConfirmDueRoomId] = useState<string | null>(null);
 
   const now = new Date();
   const todayFormatted = formatShortDate(now);
@@ -1370,6 +1373,45 @@ export default function RentView({
                           <Text style={styles.recordBtnText}>Record Payment</Text>
                         </TouchableOpacity>
                       </View>
+
+                      {room.currentStatus === 'Paid' ? (
+                        <View style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
+                          {confirmDueRoomId === room.id ? (
+                            <>
+                              <Text style={{ flex: 1, fontSize: Typography.fontSize.sm, color: Palette.textSecondary }}>
+                                Add this month&apos;s rent as due now? Any advance is used first.
+                              </Text>
+                              <TouchableOpacity
+                                onPress={() => setConfirmDueRoomId(null)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Cancel mark as due"
+                              >
+                                <Text style={{ fontSize: Typography.fontSize.sm, color: Palette.textSecondary }}>Cancel</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => {
+                                  setConfirmDueRoomId(null);
+                                  void markRoomRentDue(room.id);
+                                }}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Confirm mark rent due for ${room.roomNumber}`}
+                              >
+                                <Text style={{ fontSize: Typography.fontSize.sm, color: Palette.status.due.text, fontWeight: '600' }}>
+                                  Mark as due
+                                </Text>
+                              </TouchableOpacity>
+                            </>
+                          ) : (
+                            <TouchableOpacity
+                              onPress={() => setConfirmDueRoomId(room.id)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Mark rent due for ${room.roomNumber}`}
+                            >
+                              <Text style={{ fontSize: Typography.fontSize.sm, color: Palette.accentText }}>Mark as due</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      ) : null}
                     </View>
                   )}
                 </View>

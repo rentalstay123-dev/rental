@@ -96,6 +96,190 @@ export function getDefaultDueDateLabel(
   return `${day} ${MONTHS_SHORT[referenceDate.getMonth()]} ${referenceDate.getFullYear()}`;
 }
 
+/** Parses 'DD Mon YYYY' (e.g. '01 Jan 2027'); null when it is not in that form. */
+export function parseShortDate(label?: string | null): Date | null {
+  const match = (label || '').trim().match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})$/);
+  if (!match) return null;
+  const monthIdx = MONTHS_SHORT.findIndex((m) => m.toLowerCase() === match[2].toLowerCase());
+  if (monthIdx === -1) return null;
+  return new Date(parseInt(match[3], 10), monthIdx, parseInt(match[1], 10));
+}
+
+function cycleKeyOf(year: number, monthIdx: number): string {
+  return `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+}
+
+function cycleKeyToParts(key: string): { year: number; monthIdx: number } {
+  const [y, m] = key.split('-').map((v) => parseInt(v, 10));
+  return { year: y, monthIdx: m - 1 };
+}
+
+function nextCycleKey(key: string): string {
+  const { year, monthIdx } = cycleKeyToParts(key);
+  return monthIdx === 11 ? cycleKeyOf(year + 1, 0) : cycleKeyOf(year, monthIdx + 1);
+}
+
+/** The rent cycle ('YYYY-MM') whose rent day is the most recent one on or before `today`. */
+export function currentRentCycleKey(today: Date, rentCycleDay?: string): string {
+  const day = extractCycleDayNumber(rentCycleDay);
+  if (today.getDate() >= day) return cycleKeyOf(today.getFullYear(), today.getMonth());
+  return today.getMonth() === 0
+    ? cycleKeyOf(today.getFullYear() - 1, 11)
+    : cycleKeyOf(today.getFullYear(), today.getMonth() - 1);
+}
+
+function cycleDueLabel(key: string, rentCycleDay?: string): string {
+  const { year, monthIdx } = cycleKeyToParts(key);
+  const day = extractCycleDayNumber(rentCycleDay);
+  return `${String(day).padStart(2, '0')} ${MONTHS_SHORT[monthIdx]} ${year}`;
+}
+
+/** Grace period such as '5 days' → 5. */
+export function extractGraceDays(gracePeriod?: string): number {
+  const match = gracePeriod?.match(/(\d{1,3})/);
+  return match ? parseInt(match[1], 10) : 0;
+}
+
+/** Rent plus maintenance charged for one cycle. */
+export function cycleChargeOf(room: Pick<RoomItem, 'monthlyRent' | 'maintenanceAmount'>, meta?: RoomRentMeta): number {
+  return (
+    parseRupeeAmount(room.monthlyRent) +
+    parseRupeeAmount(room.maintenanceAmount ?? meta?.maintenanceAmount ?? '0')
+  );
+}
+
+/**
+ * Charges one rent cycle: unpaid rent from the previous cycle moves to the old balance,
+ * the advance pays first, and whatever is left becomes Due.
+ */
+function chargeCycle(
+  room: RoomItem,
+  meta: RoomRentMeta,
+  key: string,
+  rentCycleDay?: string
+): { meta: RoomRentMeta; room: RoomItem } {
+  const charge = cycleChargeOf(room, meta);
+  const wasDue = meta.currentStatus === 'Due' || meta.currentStatus === 'Overdue';
+  const carry = wasDue ? Math.max(0, charge - Math.max(0, meta.cyclePaidAmount ?? 0)) : 0;
+  const nextPending = parseRupeeAmount(room.pendingBalance || '0') + carry;
+
+  const advance = parseRupeeAmount(meta.advancePayment);
+  const fromAdvance = Math.min(advance, charge);
+  const remaining = charge - fromAdvance;
+  const { year, monthIdx } = cycleKeyToParts(key);
+  const dueLabel = cycleDueLabel(key, rentCycleDay);
+
+  const history =
+    fromAdvance > 0
+      ? [
+          {
+            id: `rent-adv-${key}-${room.id}`,
+            title: `Rent ${MONTHS_SHORT[monthIdx]} ${year} · paid from advance`,
+            amount: formatRupeeAmount(fromAdvance),
+            date: dueLabel,
+            status: 'Paid' as const,
+            method: 'Advance',
+          },
+          ...meta.history,
+        ]
+      : meta.history;
+
+  const status: RoomRentStatus = remaining > 0 ? 'Due' : 'Paid';
+  return {
+    room: carry > 0 ? { ...room, pendingBalance: formatRupeeAmount(nextPending) } : room,
+    meta: {
+      ...meta,
+      advancePayment: formatRupeeAmount(advance - fromAdvance),
+      dueDate: dueLabel,
+      currentStatus: status,
+      statusBadgeText: status,
+      cyclePaidAmount: remaining > 0 ? fromAdvance : 0,
+      lastChargedCycle: key,
+      history,
+    },
+  };
+}
+
+/**
+ * Brings a room's rent record up to `today`: every rent day that has passed since the
+ * last charged cycle adds that month's rent (advance used first). A record seen for the
+ * first time is only stamped with the current cycle, never charged for past months.
+ */
+export function applyRentCycles(
+  room: RoomItem,
+  meta: RoomRentMeta | undefined,
+  today: Date,
+  rentCycleDay?: string
+): { room: RoomItem; meta: RoomRentMeta | undefined; changed: boolean } {
+  if ((room.status || '').trim().toLowerCase() === 'vacant') {
+    return { room, meta, changed: false };
+  }
+  const currentKey = currentRentCycleKey(today, rentCycleDay);
+  let nextRoom = room;
+  let nextMeta: RoomRentMeta;
+  let changed = false;
+
+  if (!meta) {
+    const isDue = room.status === 'Rent due';
+    nextMeta = {
+      roomId: room.id,
+      maintenanceAmount: room.maintenanceAmount ?? '₹0',
+      advancePayment: '₹0',
+      dueDate: cycleDueLabel(currentKey, rentCycleDay),
+      paymentCycle: 'Monthly',
+      currentStatus: isDue ? 'Due' : 'Paid',
+      statusBadgeText: isDue ? 'Due' : 'Paid',
+      cyclePaidAmount: 0,
+      lastChargedCycle: currentKey,
+      history: [],
+    };
+    changed = true;
+  } else if (!meta.lastChargedCycle) {
+    // Older records: the due date month is covered when it is still ahead; otherwise
+    // never go back further than the current cycle.
+    const due = parseShortDate(meta.dueDate);
+    let inferred = currentKey;
+    if (due && due > today) {
+      const k = cycleKeyOf(due.getFullYear(), due.getMonth());
+      const { year, monthIdx } = cycleKeyToParts(k);
+      inferred = monthIdx === 0 ? cycleKeyOf(year - 1, 11) : cycleKeyOf(year, monthIdx - 1);
+    }
+    nextMeta = { ...meta, lastChargedCycle: inferred > currentKey ? inferred : currentKey };
+    changed = true;
+  } else {
+    nextMeta = meta;
+  }
+
+  let guard = 0;
+  while ((nextMeta.lastChargedCycle as string) < currentKey && guard < 36) {
+    const key = nextCycleKey(nextMeta.lastChargedCycle as string);
+    const res = chargeCycle(nextRoom, nextMeta, key, rentCycleDay);
+    nextRoom = res.room;
+    nextMeta = res.meta;
+    changed = true;
+    guard += 1;
+  }
+  return { room: nextRoom, meta: nextMeta, changed };
+}
+
+/** Owner/staff "Mark as due": charges the current cycle now (advance used first). */
+export function markCurrentCycleDue(
+  room: RoomItem,
+  meta: RoomRentMeta | undefined,
+  today: Date,
+  rentCycleDay?: string
+): { room: RoomItem; meta: RoomRentMeta } {
+  const base = applyRentCycles(room, meta, today, rentCycleDay);
+  const startMeta = base.meta as RoomRentMeta;
+  if (startMeta.currentStatus === 'Due' || startMeta.currentStatus === 'Overdue') {
+    return { room: base.room, meta: startMeta };
+  }
+  const currentKey = currentRentCycleKey(today, rentCycleDay);
+  // Re-charge the current cycle even though it was already stamped.
+  // If the advance covers it, the room stays Paid and the advance goes down.
+  return chargeCycle(base.room, { ...startMeta, currentStatus: 'Paid' }, currentKey, rentCycleDay);
+}
+
 export function sortRoomsByNumber(a: RoomItem, b: RoomItem): number {
   const numA = parseInt(a.roomNumber.replace(/[^0-9]/g, ''), 10);
   const numB = parseInt(b.roomNumber.replace(/[^0-9]/g, ''), 10);
@@ -111,7 +295,8 @@ export function deriveRoomRentList(
   rentMetaByRoomId: Record<string, RoomRentMeta>,
   defaultCycle = 'Monthly',
   rentCycleDay?: string,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  gracePeriod?: string
 ): ResolvedRoomRent[] {
   const defaultDue = getDefaultDueDateLabel(referenceDate, rentCycleDay);
 
@@ -122,10 +307,19 @@ export function deriveRoomRentList(
         (rentMetaByRoomId[room.id]?.history.length ?? 0) > 0
     )
     .sort(sortRoomsByNumber)
-    .map((room) => {
-      const meta = rentMetaByRoomId[room.id];
+    .map((storedRoom) => {
+      // Bring the record up to today so every screen shows rent that fell due.
+      const cycled = applyRentCycles(
+        storedRoom,
+        rentMetaByRoomId[storedRoom.id],
+        referenceDate,
+        rentCycleDay
+      );
+      const room = cycled.room;
+      const meta = cycled.meta;
       const primaryResident = room.members[0]?.name || (room.status === 'Vacant' ? 'Vacant' : 'Resident');
-      const numericRent = parseRupeeAmount(room.monthlyRent);
+      // A cycle charges rent plus the maintenance the owner or staff set.
+      const numericRent = cycleChargeOf(room, meta);
       const numericPendingBalance = parseRupeeAmount(room.pendingBalance || '0');
 
       let currentStatus: RoomRentStatus;
@@ -158,6 +352,19 @@ export function deriveRoomRentList(
       const remainingCycleRent = isCurrentCycleDue ? Math.max(0, numericRent - cyclePaidAmount) : 0;
       let numericFullRent = isCurrentCycleDue ? remainingCycleRent : numericRent;
 
+      // Unpaid past the grace period after the rent day → Overdue.
+      if (currentStatus === 'Due' && gracePeriod) {
+        const due = parseShortDate(meta?.dueDate);
+        if (due) {
+          const graceEnd = new Date(due);
+          graceEnd.setDate(graceEnd.getDate() + extractGraceDays(gracePeriod));
+          if (referenceDate > graceEnd) {
+            currentStatus = 'Overdue';
+            statusBadgeText = 'Overdue';
+          }
+        }
+      }
+
       if (numericPendingBalance > 0) {
         if (isCurrentCycleDue) {
           numericFullRent = remainingCycleRent + numericPendingBalance;
@@ -176,7 +383,7 @@ export function deriveRoomRentList(
         wing: room.wing,
         // Only what the owner or staff set for the unit; otherwise ₹0.
         maintenanceAmount: room.maintenanceAmount ?? meta?.maintenanceAmount ?? '₹0',
-        monthlyRent: formatRupeeAmount(numericRent),
+        monthlyRent: formatRupeeAmount(parseRupeeAmount(room.monthlyRent)),
         numericFullRent,
         pendingBalance: formatRupeeAmount(numericPendingBalance),
         numericPendingBalance,

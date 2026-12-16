@@ -60,7 +60,11 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
   const rentNumeric = parseRupeeAmount(room.monthlyRent);
   const maintNumeric = parseRupeeAmount(rentMeta.maintenanceAmount);
   const advanceNumeric = parseRupeeAmount(rentMeta.advancePayment);
-  const totalDue = isDue ? Math.max(0, rentNumeric + maintNumeric - advanceNumeric) : 0;
+  const totalDue = !isDue
+    ? 0
+    : rentMeta.amountDue != null
+      ? parseRupeeAmount(rentMeta.amountDue)
+      : Math.max(0, rentNumeric + maintNumeric - advanceNumeric);
 
   const statusColors = getRentStatusColors(rentMeta.currentStatus);
   const leasePct =

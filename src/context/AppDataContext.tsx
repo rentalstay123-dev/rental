@@ -63,11 +63,12 @@ import type {
 import {
   computeDashboardMetrics,
   DashboardMetrics,
+  applyRentCycles,
   deriveRoomRentList,
   extractCycleDayNumber,
   formatRupeeAmount,
   formatShortDate,
-  MONTHS_SHORT,
+  markCurrentCycleDue,
   parseRupeeAmount,
   parseShortDateToIso,
   sortRoomsByNumber,
@@ -679,6 +680,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         cyclePaidAmount: isThisMonthSettled
           ? 0
           : nextCyclePaidAmount ?? existingMeta?.cyclePaidAmount ?? room.cyclePaidAmount ?? 0,
+        lastChargedCycle: existingMeta?.lastChargedCycle,
         history: [...newRecords, ...(existingMeta?.history ?? room.history)],
       };
 
@@ -759,23 +761,14 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       const targetRoom = roomsRef.current.find((r) => r.id === roomId);
       if (!targetRoom || targetRoom.status === 'Vacant') return;
 
-      const existingMeta = rentMetaRef.current[roomId];
-      const now = new Date();
-      const currMonthShort = MONTHS_SHORT[now.getMonth()];
-      const cycleDay = extractCycleDayNumber(settingsRef.current.rentCycleDay);
-
-      const updatedRoom: RoomItem = { ...targetRoom, status: 'Rent due' };
-      const nextMeta: RoomRentMeta = {
-        roomId,
-        maintenanceAmount: targetRoom.maintenanceAmount ?? existingMeta?.maintenanceAmount ?? '₹0',
-        advancePayment: existingMeta?.advancePayment ?? '₹0',
-        dueDate: existingMeta?.dueDate ?? `${cycleDay} ${currMonthShort} ${now.getFullYear()}`,
-        paymentCycle: existingMeta?.paymentCycle ?? 'Monthly',
-        currentStatus: 'Due',
-        statusBadgeText: 'Due',
-        cyclePaidAmount: 0,
-        history: existingMeta?.history ?? [],
-      };
+      const { room: cycledRoom, meta: nextMeta } = markCurrentCycleDue(
+        targetRoom,
+        rentMetaRef.current[roomId],
+        new Date(),
+        settingsRef.current.rentCycleDay
+      );
+      const updatedRoom: RoomItem =
+        nextMeta.currentStatus === 'Paid' ? cycledRoom : { ...cycledRoom, status: 'Rent due' };
 
       const nextRooms = roomsRef.current.map((r) => (r.id === roomId ? updatedRoom : r));
       roomsRef.current = nextRooms;
@@ -790,6 +783,50 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     },
     [uid, persistSafe]
   );
+
+  // Rent falls due on its own: each rent day that passes charges that month's rent
+  // (advance first) and the result is saved so owner, staff and residents agree.
+  const [rentClockDay, setRentClockDay] = useState(() => new Date().setHours(0, 0, 0, 0));
+  useEffect(() => {
+    const t = setInterval(() => {
+      const today = new Date().setHours(0, 0, 0, 0);
+      setRentClockDay((prev) => (prev === today ? prev : today));
+    }, 60 * 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (isInitialLoading || uid.startsWith('local-') || rooms.length === 0) return;
+    const t = setTimeout(() => {
+      const today = new Date(rentClockDay);
+      const cycleDay = settingsRef.current.rentCycleDay;
+      const changedMeta: RoomRentMeta[] = [];
+      const changedRooms: RoomItem[] = [];
+      const nextMap = { ...rentMetaRef.current };
+      const nextRooms = roomsRef.current.map((room) => {
+        const res = applyRentCycles(room, rentMetaRef.current[room.id], today, cycleDay);
+        if (!res.changed || !res.meta) return room;
+        nextMap[room.id] = res.meta;
+        changedMeta.push(res.meta);
+        const fellDue = res.meta.currentStatus === 'Due' && room.status === 'Occupied';
+        const roomOut = fellDue ? { ...res.room, status: 'Rent due' as const } : res.room;
+        if (roomOut !== room) changedRooms.push(roomOut);
+        return roomOut;
+      });
+      if (changedMeta.length === 0) return;
+      rentMetaRef.current = nextMap;
+      setRentMetaByRoomId(nextMap);
+      if (changedRooms.length > 0) {
+        roomsRef.current = nextRooms;
+        setRooms(nextRooms);
+      }
+      void persistSafe(async () => {
+        for (const meta of changedMeta) await upsertRentMeta(uid, meta);
+        for (const room of changedRooms) await upsertRoom(uid, room);
+      });
+    }, 0);
+    return () => clearTimeout(t);
+  }, [uid, isInitialLoading, rooms.length, rentClockDay, settings.rentCycleDay, persistSafe]);
 
   const saveDepositOverride = useCallback(
     async (roomNumber: string, override: RoomDepositOverride) => {
@@ -1062,8 +1099,16 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   }, [uid, persistSafe]);
 
   const rentList = useMemo(
-    () => deriveRoomRentList(rooms, rentMetaByRoomId, 'Monthly', settings.rentCycleDay),
-    [rooms, rentMetaByRoomId, settings.rentCycleDay]
+    () =>
+      deriveRoomRentList(
+        rooms,
+        rentMetaByRoomId,
+        'Monthly',
+        settings.rentCycleDay,
+        new Date(rentClockDay),
+        settings.gracePeriod
+      ),
+    [rooms, rentMetaByRoomId, settings.rentCycleDay, rentClockDay, settings.gracePeriod]
   );
 
   const dashboardMetrics = useMemo(

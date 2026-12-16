@@ -59,6 +59,10 @@ export interface RoomRentMeta {
   currentStatus: RoomRentStatus;
   statusBadgeText: string;
   cyclePaidAmount?: number;
+  /** Last rent cycle ('YYYY-MM') that has been charged, so each month is charged once. */
+  lastChargedCycle?: string;
+  /** Resident view only: what is owed right now (rent, maintenance and old balance). */
+  amountDue?: string;
   history: PaymentRecord[];
 }
 
@@ -364,5 +368,6 @@ export interface ResidentRoomFromOwner {
   rentMeta: RoomRentMeta | null;
   /** The owner's rent cycle day setting. */
   rentCycleDay: string | null;
+  gracePeriod: string | null;
 }
 

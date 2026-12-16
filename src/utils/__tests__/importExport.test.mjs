@@ -12,6 +12,8 @@ import {
 } from '../importExport.ts';
 import { isDevPortalRole, normalizeUserRole } from '../../types/appData.ts';
 import {
+  applyRentCycles,
+  markCurrentCycleDue,
   buildDynamicReports,
   buildPeriodicLedgerRows,
   computeDashboardMetrics,
@@ -355,4 +357,63 @@ test('periodic ledger accurately calculates added/deleted rent and date ranges',
   assert.equal(currentMonthReport.totalInflow, '₹17,500');
   assert.equal(currentMonthReport.totalOutflow, '₹1,500');
   assert.equal(currentMonthReport.netProfit, '₹16,000');
+});
+
+test('rent falls due on the rent day, advance first, Overdue after grace', () => {
+  const room = {
+    id: 'r1', roomNumber: 'Room 101', wing: 'Floor 1', type: '1 BHK',
+    monthlyRent: '₹10,000', depositAmount: '₹20,000', pendingBalance: '₹0',
+    maintenanceAmount: '₹500', status: 'Occupied',
+    members: [{ id: 'm1', name: 'Asha', role: 'Primary', phone: '1' }],
+  };
+  // First time seen on 16 Dec: stamped for Dec, never charged for the past.
+  const first = applyRentCycles(room, undefined, new Date(2026, 11, 16), '1st of every month');
+  assert.equal(first.meta.currentStatus, 'Paid');
+  assert.equal(first.meta.lastChargedCycle, '2026-12');
+
+  // 1 Jan: January rent + maintenance falls due.
+  const jan = applyRentCycles(room, first.meta, new Date(2027, 0, 1), '1st of every month');
+  assert.equal(jan.meta.currentStatus, 'Due');
+  assert.equal(jan.meta.dueDate, '01 Jan 2027');
+  const janList = deriveRoomRentList([room], { r1: first.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 1), '5 days');
+  assert.equal(janList[0].numericFullRent, 10500);
+  assert.equal(janList[0].currentStatus, 'Due');
+  // Same day again: charged only once.
+  const again = applyRentCycles(room, jan.meta, new Date(2027, 0, 3), '1st of every month');
+  assert.equal(again.changed, false);
+  // Past grace (5 days) it shows Overdue.
+  const late = deriveRoomRentList([room], { r1: jan.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 7), '5 days');
+  assert.equal(late[0].currentStatus, 'Overdue');
+  // Unpaid January moves to old balance when February is charged.
+  const feb = applyRentCycles(room, jan.meta, new Date(2027, 1, 2), '1st of every month');
+  assert.equal(feb.room.pendingBalance, '₹10,500');
+  const febList = deriveRoomRentList([feb.room], { r1: feb.meta }, 'Monthly', '1st of every month', new Date(2027, 1, 2), '5 days');
+  assert.equal(febList[0].numericFullRent, 21000);
+
+  // Advance pays first: ₹12,000 advance covers January, ₹1,500 left.
+  const withAdvance = { ...first.meta, advancePayment: '₹12,000' };
+  const janAdv = applyRentCycles(room, withAdvance, new Date(2027, 0, 1), '1st of every month');
+  assert.equal(janAdv.meta.currentStatus, 'Paid');
+  assert.equal(janAdv.meta.advancePayment, '₹1,500');
+  assert.match(janAdv.meta.history[0].title, /paid from advance/);
+  // Partial advance: ₹4,000 leaves ₹6,500 due.
+  const janPart = applyRentCycles(room, { ...first.meta, advancePayment: '₹4,000' }, new Date(2027, 0, 1), '1st of every month');
+  const partList = deriveRoomRentList([room], { r1: janPart.meta }, 'Monthly', '1st of every month', new Date(2027, 0, 1));
+  assert.equal(partList[0].numericFullRent, 6500);
+
+  // Old records without lastChargedCycle: a due date still ahead means that month is covered.
+  const legacy = { roomId: 'r1', maintenanceAmount: '₹500', advancePayment: '₹10,500', dueDate: '1 Jan 2027',
+    paymentCycle: 'Monthly', currentStatus: 'Paid', statusBadgeText: 'Paid', history: [] };
+  const legacyDec = applyRentCycles(room, legacy, new Date(2026, 11, 20), '1st of every month');
+  assert.equal(legacyDec.meta.lastChargedCycle, '2026-12');
+  const legacyJan = applyRentCycles(room, legacyDec.meta, new Date(2027, 0, 1), '1st of every month');
+  assert.equal(legacyJan.meta.currentStatus, 'Paid');
+  assert.equal(legacyJan.meta.advancePayment, '₹0');
+
+  // Manual "Mark as due" charges the current month now.
+  const marked = markCurrentCycleDue(room, first.meta, new Date(2026, 11, 16), '1st of every month');
+  assert.equal(marked.meta.currentStatus, 'Due');
+  // Vacant rooms are never charged.
+  const vacant = applyRentCycles({ ...room, status: 'Vacant' }, first.meta, new Date(2027, 2, 1), '1st of every month');
+  assert.equal(vacant.changed, false);
 });
