@@ -277,7 +277,9 @@ export function markCurrentCycleDue(
   const currentKey = currentRentCycleKey(today, rentCycleDay);
   // Re-charge the current cycle even though it was already stamped.
   // If the advance covers it, the room stays Paid and the advance goes down.
-  return chargeCycle(base.room, { ...startMeta, currentStatus: 'Paid' }, currentKey, rentCycleDay);
+  const res = chargeCycle(base.room, { ...startMeta, currentStatus: 'Paid' }, currentKey, rentCycleDay);
+  // Marked by hand today, so it is due from today and the grace period starts now.
+  return { room: res.room, meta: { ...res.meta, dueDate: formatShortDate(today) } };
 }
 
 export function sortRoomsByNumber(a: RoomItem, b: RoomItem): number {
