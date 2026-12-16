@@ -10,7 +10,7 @@ import {
 } from '../../services/devPortalService';
 import type { DevPortalPage, DevSession, Tenant } from '../../types/devPortal';
 import DevSidebar from './DevSidebar';
-import { getVisibleModuleGroups } from './devModules';
+import { friendlyRoleName, getVisibleModuleGroups } from './devModules';
 import CustomerDashboard from '../CustomerDashboard';
 import OwnerDashboard from '../OwnerDashboard';
 import DevAuditLog from './DevAuditLog';
@@ -243,7 +243,7 @@ export default function DevPortalNavigator({
             activePage={currentEntry.page}
             onSelect={navigateRoot}
             onExit={onExitDevMode}
-            roleLabel={session.role}
+            roleLabel={friendlyRoleName(session.role)}
             tenantLabel={tenantLabel}
             tenantSwitcher={isPlatformAdmin}
             onTenantPress={isPlatformAdmin ? () => navigateRoot('TenantList') : undefined}

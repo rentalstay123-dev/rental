@@ -23,23 +23,23 @@ export const DEV_MODULE_GROUPS: DevModuleGroup[] = [
     ],
   },
   {
-    title: 'Apartments',
+    title: 'Properties',
     modules: [
       { page: 'TenantList', label: 'Properties', icon: 'layers', roles: ['platform_admin'] },
-      { page: 'NotificationComposer', label: 'Notify', icon: 'bell' },
+      { page: 'NotificationComposer', label: 'Send notice', icon: 'bell' },
     ],
   },
   {
-    title: 'Data & Reports',
+    title: 'Reports',
     modules: [
-      { page: 'Reports', label: 'Reports', icon: 'bar-chart-2' },
+      { page: 'Reports', label: 'Income report', icon: 'bar-chart-2' },
     ],
   },
   {
-    title: 'Platform',
+    title: 'Tools',
     modules: [
       { page: 'SqlConsole', label: 'SQL Console', icon: 'terminal', roles: ['platform_admin'] },
-      { page: 'RlsTester', label: 'RLS Tester', icon: 'lock', roles: ['platform_admin'] },
+      { page: 'RlsTester', label: 'Access tester', icon: 'lock', roles: ['platform_admin'] },
       { page: 'LogViewer', label: 'Logs & Health', icon: 'server' },
     ],
   },
@@ -69,4 +69,21 @@ export function getVisibleModuleList(role: DevPortalRole, includeDashboard = fal
   return getVisibleModuleGroups(role)
     .flatMap((group) => group.modules)
     .filter((module) => includeDashboard || module.page !== 'Dashboard');
+}
+
+/** Plain-English names for roles shown in the dev portal. */
+const ROLE_NAMES: Record<string, string> = {
+  platform_admin: 'Platform admin',
+  tenant_admin: 'Owner',
+  owner: 'Owner',
+  admin: 'Owner',
+  tenant_operator: 'Staff',
+  support: 'Support',
+  billing: 'Billing',
+  customer: 'Resident',
+};
+
+export function friendlyRoleName(role: string | null | undefined): string {
+  if (!role) return 'Unknown';
+  return ROLE_NAMES[role] ?? role.replace(/_/g, ' ');
 }

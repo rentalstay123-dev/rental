@@ -51,8 +51,8 @@ export default function DevLogViewer() {
   return (
     <View style={styles.container}>
       <DevPageHeader
-        title="Application Logs & Health"
-        subtitle={`${filtered.length} structured events`}
+        title="Logs & Health"
+        subtitle={`${filtered.length} log entries`}
         onBack={goBack}
         rightAction={<DevButton label="Refresh" small icon="refresh-cw" onPress={() => void loadAll()} />}
       />
@@ -60,20 +60,20 @@ export default function DevLogViewer() {
       {health ? (
         <DevCard>
           <View style={styles.healthRow}>
-            <Text style={styles.healthTitle}>System Health Check</Text>
-            <DevBadge label={health.dbOk ? 'ONLINE' : 'DEGRADED'} tone={health.dbOk ? 'success' : 'danger'} />
+            <Text style={styles.healthTitle}>Health</Text>
+            <DevBadge label={health.dbOk ? 'Working' : 'Problem'} tone={health.dbOk ? 'success' : 'danger'} />
           </View>
           <Text style={styles.meta}>
-            DB: {health.dbOk ? `OK (${health.dbLatencyMs}ms)` : 'ERR'} · Version API:{' '}
-            {health.versionEndpointOk ? `OK (${health.versionLatencyMs}ms)` : 'Unavailable'} · Auth:{' '}
-            {health.authOk ? 'Authenticated' : 'None'}
+            Database: {health.dbOk ? 'working' : 'not reachable'} · App version check:{' '}
+            {health.versionEndpointOk ? 'working' : 'not reachable'} · Sign-in:{' '}
+            {health.authOk ? 'working' : 'not working'}
           </Text>
         </DevCard>
       ) : null}
 
       <TextInput
         style={styles.input}
-        placeholder="Filter by user_id or message..."
+        placeholder="Search logs..."
         placeholderTextColor={Palette.textMuted}
         value={userFilter}
         onChangeText={setUserFilter}

@@ -14,7 +14,7 @@ import {
 import type { AppLogEntry, DevPortalPage } from '../../types/devPortal';
 import { useDevPortal } from './DevPortalContext';
 import { DevBadge, DevCard, DevPageHeader, DevSkeletonList } from './DevUiPrimitives';
-import { getVisibleModuleGroups, getVisibleModuleList } from './devModules';
+import { getVisibleModuleList } from './devModules';
 
 type IconName = keyof typeof Feather.glyphMap;
 
@@ -24,12 +24,6 @@ interface KpiDef {
   icon: IconName;
   page?: DevPortalPage;
   danger?: boolean;
-}
-
-interface QuickAction {
-  label: string;
-  icon: IconName;
-  page: DevPortalPage;
 }
 
 function formatRelative(iso: string): string {
@@ -110,19 +104,8 @@ export default function DevDashboard() {
     [session.role]
   );
 
-  const moduleGroups = useMemo(
-    () =>
-      getVisibleModuleGroups(session.role)
-        .map((group) => ({
-          ...group,
-          modules: group.modules.filter((m) => m.page !== 'Dashboard'),
-        }))
-        .filter((group) => group.modules.length > 0),
-    [session.role]
-  );
-
   const kpis: KpiDef[] = [
-    { label: 'Properties', value: String(stats.tenantsCount), icon: 'layers', page: 'TenantList' },
+    { label: 'All properties', value: String(stats.tenantsCount), icon: 'layers', page: 'TenantList' },
     { label: 'Users', value: String(stats.usersCount), icon: 'users', page: 'MemberList' },
     { label: 'Rooms', value: String(stats.roomsCount), icon: 'grid', page: 'RoomList' },
     {
@@ -131,24 +114,7 @@ export default function DevDashboard() {
       icon: 'trending-up',
       page: 'Reports',
     },
-    {
-      label: 'Recent Errors',
-      value: String(stats.errorsCount),
-      icon: 'alert-triangle',
-      page: 'LogViewer',
-      danger: stats.errorsCount > 0,
-    },
   ];
-
-  const quickActions = (
-    [
-      isPlatformAdmin && { label: 'Properties', icon: 'layers', page: 'TenantList' as DevPortalPage },
-      { label: 'Import Data', icon: 'upload', page: 'ImportWizard' as DevPortalPage },
-      { label: 'Export', icon: 'download', page: 'ExportWizard' as DevPortalPage },
-      { label: 'Audit Log', icon: 'activity', page: 'AuditLog' as DevPortalPage },
-      { label: 'Logs & Health', icon: 'server', page: 'LogViewer' as DevPortalPage },
-    ] as (QuickAction | false)[]
-  ).filter((a): a is QuickAction => Boolean(a) && visiblePageSet.has((a as QuickAction).page));
 
   const healthRows = health
     ? [
@@ -158,14 +124,14 @@ export default function DevDashboard() {
           detail: health.dbOk ? `${health.dbLatencyMs} ms` : 'Unreachable',
         },
         {
-          label: 'Version API',
+          label: 'App version check',
           ok: health.versionEndpointOk,
           detail: health.versionEndpointOk ? `${health.versionLatencyMs} ms` : 'Unreachable',
         },
         {
-          label: 'Auth Session',
+          label: 'Sign-in',
           ok: health.authOk,
-          detail: health.authOk ? 'Active' : 'Missing',
+          detail: health.authOk ? 'Working' : 'Not working',
         },
       ]
     : [];
@@ -175,7 +141,7 @@ export default function DevDashboard() {
   if (loading) {
     return (
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-        <DevPageHeader title="Developer Dashboard" subtitle="Loading workspace overview…" />
+        <DevPageHeader title="Dashboard" subtitle="Loading…" />
         <DevSkeletonList count={4} />
       </ScrollView>
     );
@@ -228,13 +194,13 @@ export default function DevDashboard() {
                     label={activeTenant.status}
                     tone={activeTenant.status === 'active' ? 'success' : 'warn'}
                   />
-                  <Text style={styles.tenantMeta}>{activeTenant.currency}</Text>
+                  <Text style={styles.tenantMeta}>Users, rooms and revenue are for this property</Text>
                   {activeTenant.maintenance_mode ? (
                     <DevBadge label="Maintenance" tone="danger" />
                   ) : null}
                 </>
               ) : (
-                <Text style={styles.tenantMeta}>Select a property to scope the workspace</Text>
+                <Text style={styles.tenantMeta}>Pick a property to see its numbers</Text>
               )}
             </View>
           </View>
@@ -243,7 +209,7 @@ export default function DevDashboard() {
               style={styles.detailLink}
               onPress={() => navigate('TenantDetail', { tenantId: activeTenant.id })}
             >
-              <Text style={styles.detailLinkText}>Inspect</Text>
+              <Text style={styles.detailLinkText}>Open</Text>
               <Feather name="arrow-right" size={14} color={Palette.primary} />
             </TouchableOpacity>
           ) : (
@@ -260,38 +226,10 @@ export default function DevDashboard() {
     </>
   );
 
-  const modulesSection = (
-    <>
-      <Text style={styles.sectionTitle}>Portal Modules</Text>
-      {moduleGroups.map((group) => (
-        <View key={group.title} style={styles.moduleGroup}>
-          <Text style={styles.groupLabel}>{group.title}</Text>
-          <View style={styles.tileGrid}>
-            {group.modules.map((tile) => (
-              <TouchableOpacity
-                key={tile.page}
-                style={[styles.tile, isLaptop && styles.tileWide]}
-                onPress={() => navigate(tile.page)}
-                activeOpacity={0.8}
-              >
-                <View style={styles.tileIcon}>
-                  <Feather name={tile.icon} size={18} color={Palette.primary} />
-                </View>
-                <Text style={styles.tileLabel} numberOfLines={1}>
-                  {tile.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      ))}
-    </>
-  );
-
   const healthSection = (
     <DevCard>
       <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>System Health</Text>
+        <Text style={styles.cardTitle}>Health</Text>
         <View style={styles.healthHead}>
           <View
             style={[
@@ -300,7 +238,7 @@ export default function DevDashboard() {
             ]}
           />
           <Text style={[styles.healthHeadText, { color: overallOk ? Palette.status.active.text : Palette.status.pending.text }]}>
-            {overallOk ? 'Operational' : 'Degraded'}
+            {overallOk ? 'All working' : 'Needs attention'}
           </Text>
         </View>
       </View>
@@ -321,29 +259,6 @@ export default function DevDashboard() {
       ) : null}
     </DevCard>
   );
-
-  const quickSection = quickActions.length ? (
-    <DevCard>
-      <Text style={[styles.cardTitle, styles.cardTitleSpaced]}>Quick Actions</Text>
-      <View style={styles.actionGrid}>
-        {quickActions.map((action) => (
-          <TouchableOpacity
-            key={action.page}
-            style={styles.actionBtn}
-            onPress={() => navigate(action.page)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.actionIcon}>
-              <Feather name={action.icon} size={15} color={Palette.primary} />
-            </View>
-            <Text style={styles.actionLabel} numberOfLines={1}>
-              {action.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-    </DevCard>
-  ) : null;
 
   const errorsSection = (
     <DevCard>
@@ -396,15 +311,11 @@ export default function DevDashboard() {
       }
     >
       <DevPageHeader
-        title="Developer Dashboard"
-        subtitle={
-          activeTenant
-            ? `Active Property: ${activeTenant.name} (${activeTenant.slug})`
-            : 'All Platform Properties'
-        }
+        title="Dashboard"
+        subtitle={activeTenant ? `Viewing: ${activeTenant.name}` : 'All properties'}
         rightAction={
           <DevBadge
-            label={health?.dbOk ? `Healthy ${health.dbLatencyMs}ms` : 'Checking...'}
+            label={health?.dbOk ? 'All working' : 'Checking...'}
             tone={health?.dbOk ? 'success' : 'warn'}
           />
         }
@@ -414,11 +325,9 @@ export default function DevDashboard() {
         <View style={styles.laptopCols}>
           <View style={styles.colMain}>
             {heroSection}
-            {modulesSection}
           </View>
           <View style={styles.colSide}>
             {healthSection}
-            {quickSection}
             {errorsSection}
             {lastUpdated ? (
               <Text style={styles.updatedFoot}>Updated {formatRelative(new Date(lastUpdated).toISOString())}</Text>
@@ -429,8 +338,6 @@ export default function DevDashboard() {
         <>
           {heroSection}
           {healthSection}
-          {quickSection}
-          {modulesSection}
           {errorsSection}
           {lastUpdated ? (
             <Text style={styles.updatedFoot}>Updated {formatRelative(new Date(lastUpdated).toISOString())}</Text>

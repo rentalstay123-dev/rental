@@ -25,6 +25,7 @@ import DevStaffList from './DevStaffList';
 import DevTransactionList from './DevTransactionList';
 import DevUsageDashboard from './DevUsageDashboard';
 import { DevBadge, DevButton, DevCard, DevPageHeader } from './DevUiPrimitives';
+import { friendlyRoleName } from './devModules';
 import { DetailCardPageSkeleton, SkeletonList, useShimmerGate } from '../../components/ShimmerLoader';
 
 const DETAIL_TABS = [
@@ -47,9 +48,21 @@ const DETAIL_TABS = [
 
 type DetailTab = (typeof DETAIL_TABS)[number];
 
+/** Everyday tabs are always shown; the rest sit behind "More tools". */
+const MAIN_TABS: DetailTab[] = ['Overview', 'Members', 'Rooms', 'Staff', 'Transactions', 'Deposits', 'Rules'];
+const TAB_LABELS: Partial<Record<DetailTab, string>> = {
+  Members: 'People',
+  Transactions: 'Money',
+  Workspaces: 'Raw data',
+  Config: 'Settings',
+  Flags: 'Feature flags',
+  Audit: 'Activity',
+};
+
 export default function DevTenantDetail() {
   const { activeTenant, setActiveTenant, navParams, navigate, goBack, session, isPlatformAdmin } = useDevPortal();
   const [activeTab, setActiveTab] = useState<DetailTab>('Overview');
+  const [showMoreTabs, setShowMoreTabs] = useState(false);
   const [tenant, setTenant] = useState<Tenant | null>(activeTenant);
   const [membersCount, setMembersCount] = useState(0);
   const [workspaces, setWorkspaces] = useState<{ user_id: string; rooms: unknown[]; staff: unknown[]; transactions: unknown[] }[]>([]);
@@ -167,29 +180,32 @@ export default function DevTenantDetail() {
               <View style={styles.ovHeader}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.ovTitle}>{tenant?.name ?? 'Property'}</Text>
-                  <Text style={styles.ovSub}>Slug: {tenant?.slug} · ID: {tenant?.id}</Text>
+                  <Text style={styles.ovSub}>/{tenant?.slug}</Text>
                 </View>
                 <DevBadge label={tenant?.status ?? 'active'} tone="success" />
               </View>
-              <Text style={styles.ovLine}>Currency: {tenant?.currency} · Timezone: {tenant?.timezone}</Text>
-              <Text style={styles.ovLine}>Maintenance Mode: {tenant?.maintenance_mode ? 'ENABLED' : 'OFF'}</Text>
-              <Text style={styles.ovLine}>Force Update: {tenant?.force_update ? 'ENABLED' : 'OFF'}</Text>
               <Text style={styles.ovLine}>
-                Subscription: {tenant?.subscription_active ? 'ON' : 'OFF'} · Expires{' '}
-                {tenant?.subscription_expires_at
-                  ? new Date(tenant.subscription_expires_at).toLocaleDateString()
-                  : 'N/A'}
+                Subscription:{' '}
+                {tenant?.subscription_active
+                  ? tenant?.subscription_expires_at
+                    ? `Active until ${new Date(tenant.subscription_expires_at).toLocaleDateString()}`
+                    : 'Active, no end date'
+                  : 'Off (app is blocked for this property)'}
               </Text>
               <Text style={styles.ovLine}>
-                Members: {summary?.counts.members ?? membersCount} · Residents:{' '}
-                {summary?.counts.residents ?? 0} · Owner Workspaces:{' '}
-                {summary?.counts.ownerWorkspaces ?? workspaces.length} · Resident Workspaces:{' '}
-                {summary?.counts.customerWorkspaces ?? 0}
+                People: {summary?.counts.members ?? membersCount} · Residents:{' '}
+                {summary?.counts.residents ?? 0}
               </Text>
+              {tenant?.maintenance_mode ? (
+                <Text style={styles.ovLine}>The app is in maintenance mode for this property.</Text>
+              ) : null}
+              {tenant?.force_update ? (
+                <Text style={styles.ovLine}>Users must update the app before using it.</Text>
+              ) : null}
             </DevCard>
 
             <DevCard>
-              <Text style={styles.sectionTitle}>Members & Roles</Text>
+              <Text style={styles.sectionTitle}>People</Text>
               {(summary?.members.length ? summary.members : members).map((m) => {
                 const email =
                   'email' in m ? (m.email as string | null) : null;
@@ -207,7 +223,7 @@ export default function DevTenantDetail() {
                         {status !== 'active' ? ` · ${status}` : ''}
                       </Text>
                     </View>
-                    <DevBadge label={m.role} tone="primary" />
+                    <DevBadge label={friendlyRoleName(m.role)} tone="primary" />
                   </View>
                 );
               })}
@@ -217,10 +233,10 @@ export default function DevTenantDetail() {
             </DevCard>
 
             <DevCard>
-              <Text style={styles.sectionTitle}>Login Credentials</Text>
+              <Text style={styles.sectionTitle}>Logins</Text>
               <Text style={styles.ovLine}>
-                Create sign-in credentials for the owner, staff, or residents, then share the
-                email and password you set.
+                Make a login for the owner, staff or a resident, then share the email and
+                password with them.
               </Text>
               <View style={styles.quickRow}>
                 <DevButton
@@ -247,7 +263,9 @@ export default function DevTenantDetail() {
           onBack={goBack}
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabBar}>
-          {DETAIL_TABS.map((tab) => {
+          {DETAIL_TABS.filter(
+            (tab) => showMoreTabs || MAIN_TABS.includes(tab) || tab === activeTab
+          ).map((tab) => {
             const active = activeTab === tab;
             return (
               <TouchableOpacity
@@ -255,10 +273,15 @@ export default function DevTenantDetail() {
                 style={[styles.tabPill, active && styles.tabPillActive]}
                 onPress={() => setActiveTab(tab)}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab}</Text>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                  {TAB_LABELS[tab] ?? tab}
+                </Text>
               </TouchableOpacity>
             );
           })}
+          <TouchableOpacity style={styles.tabPill} onPress={() => setShowMoreTabs((v) => !v)}>
+            <Text style={styles.tabText}>{showMoreTabs ? 'Fewer tools' : 'More tools…'}</Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
       <View style={{ flex: 1 }}>{renderTabBody()}</View>

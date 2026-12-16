@@ -161,7 +161,7 @@ export default function DevTenantList() {
 
       <TextInput
         style={styles.searchInput}
-        placeholder="Search by property name or slug..."
+        placeholder="Search properties..."
         placeholderTextColor={Palette.textMuted}
         value={search}
         onChangeText={setSearch}

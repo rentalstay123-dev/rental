@@ -220,7 +220,7 @@ export default function DevUsageDashboard({
       </DevCard>
 
       <DevCard>
-        <Text style={styles.sectionTitle}>Workspace Snapshot</Text>
+        <Text style={styles.sectionTitle}>Property summary</Text>
         <Text style={styles.line}>Residents & owners: {counts.users}</Text>
         <Text style={styles.line}>Rooms: {counts.rooms}</Text>
         <Text style={styles.line}>Transactions recorded: {counts.transactions}</Text>
