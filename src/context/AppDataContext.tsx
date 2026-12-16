@@ -619,13 +619,27 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   );
 
   const applyServiceRequestPatch = useCallback(
-    async (id: string, patch: ServiceRequestPatch) => {
+    async (id: string, patch: ServiceRequestPatch): Promise<boolean> => {
+      const before = serviceRequestsRef.current.find((r) => r.id === id);
       const next = serviceRequestsRef.current.map((r) => (r.id === id ? { ...r, ...patch } : r));
       serviceRequestsRef.current = next;
       setServiceRequests(next);
-      await persistSafe(() => updateServiceRequest(id, patch));
+      try {
+        if (!uid.startsWith('local-')) await updateServiceRequest(id, patch);
+        setSyncError(null);
+        return true;
+      } catch (err) {
+        // Not saved: put the request back so the screen matches the database.
+        if (before) {
+          const reverted = serviceRequestsRef.current.map((r) => (r.id === id ? before : r));
+          serviceRequestsRef.current = reverted;
+          setServiceRequests(reverted);
+        }
+        setSyncError(getFriendlySyncError(err));
+        return false;
+      }
     },
-    [persistSafe]
+    [uid]
   );
 
   /** Close the resident's open payment reports for a room once the owner records it. */
@@ -945,7 +959,9 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         if (patch.priority) rowPatch.priority = patch.priority;
         if (patch.assignedStaff !== undefined) rowPatch.assigned_staff = patch.assignedStaff;
         if (patch.isRead !== undefined) rowPatch.owner_read = patch.isRead;
-        await applyServiceRequestPatch(noticeId, rowPatch);
+        if (!(await applyServiceRequestPatch(noticeId, rowPatch))) {
+          throw new Error('Could not update the request.');
+        }
         return;
       }
       const target = workspaceNotificationsRef.current.find((n) => n.id === noticeId);

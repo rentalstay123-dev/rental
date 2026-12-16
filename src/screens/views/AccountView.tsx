@@ -399,14 +399,16 @@ export default function ProfileView({ onBack, onLogout, userEmail, userName }: P
                   </View>
                   <View style={styles.bankTextCol}>
                     <View style={styles.bankTitleRow}>
-                      <Text style={styles.bankName}>{bankName}</Text>
+                      <Text style={styles.bankName}>{bankName || (upiId ? 'UPI' : 'Not added')}</Text>
                       <View style={styles.primaryBadge}>
                         <Text style={styles.primaryBadgeText}>Primary</Text>
                       </View>
                     </View>
-                    <Text style={styles.bankMeta}>
-                      {accountHolder} · A/C {maskAccountNumber(accountNumber)}
-                    </Text>
+                    {accountNumber ? (
+                      <Text style={styles.bankMeta}>
+                        {accountHolder} · A/C {maskAccountNumber(accountNumber)}
+                      </Text>
+                    ) : null}
                     {ifscCode ? <Text style={styles.bankIfsc}>IFSC {ifscCode}</Text> : null}
                     <Text style={styles.bankIfsc}>
                       {upiId ? `UPI ${upiId}` : 'No UPI ID added'}

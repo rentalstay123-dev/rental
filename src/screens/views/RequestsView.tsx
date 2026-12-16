@@ -244,7 +244,12 @@ export default function RequestsView({
     requestId: string,
     newStatus: ServiceRequestStatus
   ) => {
-    await updateNotification(requestId, { status: newStatus });
+    try {
+      await updateNotification(requestId, { status: newStatus });
+    } catch {
+      // The error banner explains it; keep the old status on screen.
+      return;
+    }
     if (selectedRequestModal && selectedRequestModal.id === requestId) {
       setSelectedRequestModal({
         ...selectedRequestModal,

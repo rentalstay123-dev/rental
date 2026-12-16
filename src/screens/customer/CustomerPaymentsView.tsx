@@ -584,7 +584,8 @@ export default function CustomerPaymentsView({
                   keyboardShouldPersistTaps="handled"
                   nestedScrollEnabled
                 >
-                  {payTarget !== 'deposit' && payTarget !== 'advance' ? (
+                  {/* Rent, advance and deposit all go to the owner, so always show where to pay. */}
+                  {payTarget ? (
                     <View style={styles.modalOwnerBox}>
                       {ownerContact.upiId || ownerContact.accountNumber ? (
                         <>
