@@ -19,6 +19,7 @@ import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
 import { getSignedDocumentUrl } from '../../services/supabaseService';
 import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
+import { leaseEndLabel } from '../../utils/finance';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
 
@@ -44,6 +45,7 @@ export default function CustomerRulesAndDocsView({
 }: CustomerRulesAndDocsViewProps) {
   const { data, isInitialLoading, refreshWorkspace } = useCustomerData();
   const { profile, room, ownerContact, leaseInfo } = data;
+  const leaseEnd = leaseEndLabel(leaseInfo.startDate, leaseInfo.endDate, leaseInfo.totalMonths);
   const rules = data.rules ?? [];
 
   const [activeTab, setActiveTab] = useState<TabFilter>('All');
@@ -125,8 +127,8 @@ export default function CustomerRulesAndDocsView({
 
             <div class="parties">
               <div><strong>Tenant:</strong> ${escapeHtml(profile.fullName)} (${escapeHtml(profile.phone)})</div>
-              <div><strong>Owner:</strong> ${escapeHtml(ownerContact.name)} (${escapeHtml(ownerContact.phone)})</div>
-              <div><strong>Lease Term:</strong> ${escapeHtml(leaseInfo.startDate)} to ${escapeHtml(leaseInfo.endDate)}</div>
+              <div><strong>Owner:</strong> ${escapeHtml(ownerContact.name)}${ownerContact.phone ? ` (${escapeHtml(ownerContact.phone)})` : ''}</div>
+              <div><strong>Lease Term:</strong> ${escapeHtml(leaseInfo.startDate)}${leaseEnd ? ` to ${escapeHtml(leaseEnd)}` : ''}</div>
               <div><strong>Notice Period:</strong> ${escapeHtml(String(leaseInfo.noticePeriodDays || 30))} Days</div>
               <div><strong>Rent Cycle:</strong> Day ${escapeHtml(leaseInfo.rentCycleDay || '1')} of each calendar month</div>
             </div>
@@ -289,11 +291,13 @@ export default function CustomerRulesAndDocsView({
                     </Text>
                     <Text style={styles.partyText}>
                       <Text style={styles.partyLabel}>Owner: </Text>
-                      {ownerContact.name} ({ownerContact.phone})
+                      {ownerContact.name}
+                      {ownerContact.phone ? ` (${ownerContact.phone})` : ''}
                     </Text>
                     <Text style={styles.partyText}>
                       <Text style={styles.partyLabel}>Valid Period: </Text>
-                      {leaseInfo.startDate} to {leaseInfo.endDate}
+                      {leaseInfo.startDate}
+                      {leaseEnd ? ` to ${leaseEnd}` : ''}
                     </Text>
                   </View>
 

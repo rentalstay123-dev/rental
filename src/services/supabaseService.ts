@@ -307,6 +307,7 @@ export interface ServiceRequestRow {
   owner_dismissed: boolean;
   resident_read: boolean;
   created_at: number;
+  updated_at?: string;
 }
 
 export type ServiceRequestPatch = Partial<

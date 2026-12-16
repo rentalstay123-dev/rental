@@ -134,6 +134,15 @@ function cycleDueLabel(key: string, rentCycleDay?: string): string {
   return `${String(day).padStart(2, '0')} ${MONTHS_SHORT[monthIdx]} ${year}`;
 }
 
+/** Lease end date label: the day before `months` months after the start. */
+export function leaseEndLabel(startDate: string, endDate: string, months: number): string {
+  if (endDate && endDate.trim()) return endDate;
+  const start = parseShortDate(startDate);
+  if (!start || !(months > 0)) return '';
+  const end = new Date(start.getFullYear(), start.getMonth() + months, start.getDate() - 1);
+  return formatShortDate(end);
+}
+
 /** Grace period such as '5 days' → 5. */
 export function extractGraceDays(gracePeriod?: string): number {
   const match = gracePeriod?.match(/(\d{1,3})/);

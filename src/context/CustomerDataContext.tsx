@@ -11,6 +11,7 @@ import {
   fetchResidentHouseRules,
   fetchResidentRoomFromOwner,
   fetchResidentServiceRequests,
+  formatRequestTimeLabel,
   insertServiceRequest,
   RENT_PAYMENT_CATEGORY,
   serviceRequestToCustomerRequest,
@@ -33,8 +34,10 @@ import type {
   RoomDepositOverride,
   ServiceRequestPriority,
   ServiceRequestStatus,
+  CustomerNotice,
 } from '../types/appData';
 import { isRequestClosed } from '../types/appData';
+
 import {
   deriveRoomRentList,
   formatRupeeAmount,
@@ -106,6 +109,60 @@ function getFriendlySyncError(error: unknown): string {
   }
   const msg = (error as { message?: string })?.message;
   return msg ? `Cloud sync issue: ${msg}` : 'Could not sync with Supabase.';
+}
+
+const PAYMENT_CATEGORIES = new Set([RENT_PAYMENT_CATEGORY, DEPOSIT_PAYMENT_CATEGORY]);
+
+/**
+ * Notices from the shared requests table: messages the owner or staff sent to this
+ * room, and status changes on the resident's own requests (In Progress, Resolved,
+ * Rejected). Ids include the status, so each change is a new notice.
+ */
+function buildRequestNotices(rows: ServiceRequestRow[], readIds: Set<string>, clearedIds: Set<string>): CustomerNotice[] {
+  const out: CustomerNotice[] = [];
+  for (const row of rows) {
+    const isPayment = PAYMENT_CATEGORIES.has(row.category);
+    if (row.direction === 'to_resident') {
+      const id = `sr-${row.id}`;
+      if (clearedIds.has(id)) continue;
+      out.push({
+        id,
+        category: 'Property',
+        title: row.title || 'Notice from property management',
+        message: row.message,
+        createdAt: row.created_at,
+        timeLabel: formatRequestTimeLabel(row.created_at),
+        isRead: readIds.has(id) || row.resident_read,
+      });
+      continue;
+    }
+    if (row.status === 'Open') continue;
+    const id = `sr-${row.id}-${row.status}`;
+    if (clearedIds.has(id)) continue;
+    const changedAt = row.updated_at ? Date.parse(row.updated_at) : row.created_at;
+    const what = isPayment ? 'Your payment report' : 'Your request';
+    const verb =
+      row.status === 'Rejected'
+        ? 'was rejected'
+        : row.status === 'Resolved'
+          ? isPayment
+            ? 'was confirmed'
+            : 'was resolved'
+          : 'is in progress';
+    out.push({
+      id,
+      category: isPayment ? 'Billing' : 'Maintenance',
+      title: `${what} ${verb}`,
+      message:
+        row.status === 'Rejected' && isPayment
+          ? `${row.title || row.category}. Contact the owner if you did pay this amount.`
+          : row.title || row.message,
+      createdAt: Number.isFinite(changedAt) ? changedAt : row.created_at,
+      timeLabel: formatRequestTimeLabel(Number.isFinite(changedAt) ? changedAt : row.created_at),
+      isRead: readIds.has(id),
+    });
+  }
+  return out;
 }
 
 export function CustomerDataProvider({
@@ -526,6 +583,13 @@ export function CustomerDataProvider({
   const markNoticeRead = useCallback(
     async (noticeId: string) => {
       const current = dataRef.current;
+      if (noticeId.startsWith('sr-')) {
+        if ((current.readNoticeIds ?? []).includes(noticeId)) return;
+        const next = { ...current, readNoticeIds: [...(current.readNoticeIds ?? []), noticeId].slice(-300) };
+        setData(next);
+        await persistData(next);
+        return;
+      }
       const target = current.notices.find((n) => n.id === noticeId);
       if (!target || target.isRead) return;
       const next: CustomerWorkspaceData = {
@@ -542,10 +606,11 @@ export function CustomerDataProvider({
 
   const markAllNoticesRead = useCallback(async () => {
     const current = dataRef.current;
-    if (!current.notices.some((n) => !n.isRead)) return;
+    const requestIds = buildRequestNotices(sharedRequestsRef.current, new Set(), new Set()).map((n) => n.id);
     const next: CustomerWorkspaceData = {
       ...current,
       notices: current.notices.map((n) => ({ ...n, isRead: true })),
+      readNoticeIds: Array.from(new Set([...(current.readNoticeIds ?? []), ...requestIds])).slice(-300),
     };
     setData(next);
     await persistData(next);
@@ -553,10 +618,11 @@ export function CustomerDataProvider({
 
   const clearAllNotices = useCallback(async () => {
     const current = dataRef.current;
-    if (current.notices.length === 0) return;
+    const requestIds = buildRequestNotices(sharedRequestsRef.current, new Set(), new Set()).map((n) => n.id);
     const next: CustomerWorkspaceData = {
       ...current,
       notices: [],
+      clearedNoticeIds: Array.from(new Set([...(current.clearedNoticeIds ?? []), ...requestIds])).slice(-300),
     };
     setData(next);
     await persistData(next);
@@ -728,6 +794,17 @@ export function CustomerDataProvider({
       deposit,
       requests: sharedRequests.map(serviceRequestToCustomerRequest),
       ownerAgreement: ownerRoom?.agreement ?? null,
+      notices: [
+        ...buildRequestNotices(
+          sharedRequests,
+          new Set(data.readNoticeIds ?? []),
+          new Set(data.clearedNoticeIds ?? [])
+        ),
+        // Older notices kept in the resident's own record; show their real age.
+        ...data.notices.map((n) =>
+          n.createdAt ? { ...n, timeLabel: formatRequestTimeLabel(n.createdAt) } : n
+        ),
+      ].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
       // Owner name, phone and payment details come from the owner's profile.
       ownerContact: ownerRoom?.ownerContact
         ? {

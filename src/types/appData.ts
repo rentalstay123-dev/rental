@@ -346,6 +346,9 @@ export interface CustomerWorkspaceData {
   deposit: RoomDepositOverride;
   requests: CustomerServiceRequest[];
   notices: CustomerNotice[];
+  /** Notices built from shared requests that the resident has read or cleared. */
+  readNoticeIds?: string[];
+  clearedNoticeIds?: string[];
   ownerContact: CustomerOwnerContact;
   leaseInfo: CustomerLeaseInfo;
   rules?: PropertyRule[];

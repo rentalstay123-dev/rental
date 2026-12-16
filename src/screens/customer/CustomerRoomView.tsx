@@ -264,7 +264,8 @@ export default function CustomerRoomView({
                   <View style={styles.memberTextCol}>
                     <Text style={styles.memberName}>{member.name}</Text>
                     <Text style={styles.memberRole}>
-                      {member.role} · {member.phone}
+                      {member.role}
+                      {member.phone ? ` · ${member.phone}` : ''}
                     </Text>
                     {member.documentName ? (
                       <View style={styles.docBadgeRow}>
