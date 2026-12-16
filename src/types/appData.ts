@@ -22,6 +22,8 @@ export interface RoomItem {
   monthlyRent: string;
   depositAmount: string;
   pendingBalance?: string;
+  /** Monthly maintenance the owner or staff set for this unit. */
+  maintenanceAmount?: string;
   status: 'Occupied' | 'Rent due' | 'Vacant';
   joinedDate?: string;
   roomsCount?: number;

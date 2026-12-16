@@ -767,7 +767,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       const updatedRoom: RoomItem = { ...targetRoom, status: 'Rent due' };
       const nextMeta: RoomRentMeta = {
         roomId,
-        maintenanceAmount: existingMeta?.maintenanceAmount ?? '₹2,000',
+        maintenanceAmount: targetRoom.maintenanceAmount ?? existingMeta?.maintenanceAmount ?? '₹0',
         advancePayment: existingMeta?.advancePayment ?? '₹0',
         dueDate: existingMeta?.dueDate ?? `${cycleDay} ${currMonthShort} ${now.getFullYear()}`,
         paymentCycle: existingMeta?.paymentCycle ?? 'Monthly',

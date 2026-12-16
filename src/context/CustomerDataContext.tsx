@@ -671,7 +671,7 @@ export function CustomerDataProvider({
         monthlyRent = ownerRent.monthlyRent;
         rentMeta = {
           roomId: ownerRent.id,
-          maintenanceAmount: ownerRoom.rentMeta?.maintenanceAmount ?? '₹0',
+          maintenanceAmount: ownerRent.maintenanceAmount,
           advancePayment: ownerRent.advancePayment,
           dueDate: ownerRent.dueDate,
           paymentCycle: ownerRent.paymentCycle,

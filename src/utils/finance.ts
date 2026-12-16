@@ -174,7 +174,8 @@ export function deriveRoomRentList(
         roomNumber: room.roomNumber,
         tenantName: primaryResident,
         wing: room.wing,
-        maintenanceAmount: meta?.maintenanceAmount ?? '₹2,000',
+        // Only what the owner or staff set for the unit; otherwise ₹0.
+        maintenanceAmount: room.maintenanceAmount ?? meta?.maintenanceAmount ?? '₹0',
         monthlyRent: formatRupeeAmount(numericRent),
         numericFullRent,
         pendingBalance: formatRupeeAmount(numericPendingBalance),

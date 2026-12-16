@@ -62,6 +62,8 @@ export interface RoomItem {
   monthlyRent: string;
   depositAmount: string;
   pendingBalance?: string;
+  /** Monthly maintenance the owner or staff set for this unit. */
+  maintenanceAmount?: string;
   status: 'Occupied' | 'Rent due' | 'Vacant';
   joinedDate?: string;
   roomsCount?: number;
@@ -78,53 +80,12 @@ export interface ResolvedRoomSpecs {
   roomsCount: number;
   bathrooms: number;
   balconies: number;
-  furnished: FurnishedStatus;
+  furnished: FurnishedStatus | 'Not set';
   furnishings: string[];
   areaSqFt: string;
 }
 
-const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
-  '1bhk': {
-    roomsCount: 2,
-    bathrooms: 1,
-    balconies: 1,
-    furnished: 'Semi-Furnished',
-    areaSqFt: '620 sq ft',
-    furnishings: [],
-  },
-  '2bhk': {
-    roomsCount: 3,
-    bathrooms: 2,
-    balconies: 2,
-    furnished: 'Fully Furnished',
-    areaSqFt: '980 sq ft',
-    furnishings: [],
-  },
-  '3bhk': {
-    roomsCount: 4,
-    bathrooms: 3,
-    balconies: 2,
-    furnished: 'Fully Furnished',
-    areaSqFt: '1,350 sq ft',
-    furnishings: [],
-  },
-  studio1rk: {
-    roomsCount: 1,
-    bathrooms: 1,
-    balconies: 1,
-    furnished: 'Semi-Furnished',
-    areaSqFt: '380 sq ft',
-    furnishings: [],
-  },
-  shop: {
-    roomsCount: 1,
-    bathrooms: 1,
-    balconies: 0,
-    furnished: 'Unfurnished',
-    areaSqFt: '450 sq ft',
-    furnishings: [],
-  },
-};
+export const FURNISHED_OPTIONS: FurnishedStatus[] = ['Fully Furnished', 'Semi-Furnished', 'Unfurnished'];
 
 const COMMERCIAL_TYPE_KEYWORDS = [
   'shop',
@@ -162,30 +123,15 @@ export const isShopUnit = (
   return isCommercialType(unit.type);
 };
 
-export const getRoomSpecs = (room: RoomItem): ResolvedRoomSpecs => {
-  const normalized = room.type.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-  const isShop = isShopUnit(room);
-  const fallback = isShop
-    ? DEFAULT_SPECS_BY_TYPE.shop
-    : DEFAULT_SPECS_BY_TYPE[normalized] ||
-      (normalized.includes('3bhk')
-        ? DEFAULT_SPECS_BY_TYPE['3bhk']
-        : normalized.includes('2bhk')
-          ? DEFAULT_SPECS_BY_TYPE['2bhk']
-          : normalized.includes('studio') || normalized.includes('1rk')
-            ? DEFAULT_SPECS_BY_TYPE.studio1rk
-            : DEFAULT_SPECS_BY_TYPE['1bhk']);
-
-  return {
-    roomsCount: room.roomsCount ?? fallback.roomsCount,
-    bathrooms: room.bathrooms ?? fallback.bathrooms,
-    balconies: room.balconies ?? fallback.balconies,
-    furnished: room.furnished ?? fallback.furnished,
-    // Furnishings are only what the owner entered; never invent a list.
-    furnishings: room.furnishings ?? [],
-    areaSqFt: room.areaSqFt ?? fallback.areaSqFt,
-  };
-};
+/** Room details exactly as the owner or staff entered them; 0 / "Not set" otherwise. */
+export const getRoomSpecs = (room: RoomItem): ResolvedRoomSpecs => ({
+  roomsCount: room.roomsCount ?? 0,
+  bathrooms: room.bathrooms ?? 0,
+  balconies: room.balconies ?? 0,
+  furnished: room.furnished ?? 'Not set',
+  furnishings: room.furnishings ?? [],
+  areaSqFt: room.areaSqFt?.trim() ? room.areaSqFt : 'Not set',
+});
 
 export const INITIAL_ROOM_TYPES: string[] = [
   '1 BHK',
@@ -453,6 +399,13 @@ export default function RoomsView({
   const [editRent, setEditRent] = useState('');
   const [editDeposit, setEditDeposit] = useState('');
   const [editPendingBalance, setEditPendingBalance] = useState('0');
+  const [editMaintenance, setEditMaintenance] = useState('');
+  const [isEditingSpecs, setIsEditingSpecs] = useState(false);
+  const [editRoomsCount, setEditRoomsCount] = useState('');
+  const [editBathrooms, setEditBathrooms] = useState('');
+  const [editBalconies, setEditBalconies] = useState('');
+  const [editArea, setEditArea] = useState('');
+  const [editFurnished, setEditFurnished] = useState<FurnishedStatus | null>(null);
 
   // Book Room form state
   const [bookingType, setBookingType] = useState<BookingType>('Family');
@@ -561,6 +514,7 @@ export default function RoomsView({
   const handleOpenDetails = (room: RoomItem) => {
     setActiveRoomId(room.id);
     setIsEditingFinancials(false);
+    setIsEditingSpecs(false);
     setStatusNotice(null);
     setActiveScreen('details');
   };
@@ -591,6 +545,7 @@ export default function RoomsView({
     setEditRent(activeRoom.monthlyRent.replace(/[^0-9]/g, ''));
     setEditDeposit(activeRoom.depositAmount.replace(/[^0-9]/g, ''));
     setEditPendingBalance(String(pendingNum));
+    setEditMaintenance((activeRoom.maintenanceAmount || '').replace(/[^0-9]/g, ''));
     setIsEditingFinancials(true);
   };
 
@@ -608,17 +563,50 @@ export default function RoomsView({
       ? `₹${Number(cleanDeposit).toLocaleString('en-IN')}`
       : activeRoom.depositAmount;
     const newPendingFormatted = `₹${pendingNum.toLocaleString('en-IN')}`;
+    const cleanMaintenance = editMaintenance.replace(/[^0-9]/g, '');
+    const newMaintenanceFormatted = `₹${(cleanMaintenance ? Number(cleanMaintenance) : 0).toLocaleString('en-IN')}`;
 
     const updatedRoom: RoomItem = {
       ...activeRoom,
       monthlyRent: newRentFormatted,
       depositAmount: newDepositFormatted,
       pendingBalance: newPendingFormatted,
+      maintenanceAmount: newMaintenanceFormatted,
     };
 
     setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
     setIsEditingFinancials(false);
     setStatusNotice(`Updated financial details for ${activeRoom.roomNumber}.`);
+  };
+
+  const handleStartEditSpecs = () => {
+    if (!activeRoom) return;
+    setEditRoomsCount(activeRoom.roomsCount != null ? String(activeRoom.roomsCount) : '');
+    setEditBathrooms(activeRoom.bathrooms != null ? String(activeRoom.bathrooms) : '');
+    setEditBalconies(activeRoom.balconies != null ? String(activeRoom.balconies) : '');
+    setEditArea((activeRoom.areaSqFt || '').replace(/[^0-9]/g, ''));
+    setEditFurnished(activeRoom.furnished ?? null);
+    setIsEditingSpecs(true);
+  };
+
+  const handleSaveSpecs = () => {
+    if (!activeRoom) return;
+    const toCount = (v: string) => {
+      const digits = v.replace(/[^0-9]/g, '');
+      return digits ? Number(digits) : undefined;
+    };
+    const areaDigits = editArea.replace(/[^0-9]/g, '');
+    const updatedRoom: RoomItem = {
+      ...activeRoom,
+      roomsCount: toCount(editRoomsCount),
+      bathrooms: toCount(editBathrooms),
+      balconies: toCount(editBalconies),
+      areaSqFt: areaDigits ? `${Number(areaDigits).toLocaleString('en-IN')} sq ft` : undefined,
+      furnished: editFurnished ?? undefined,
+    };
+    setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
+    setIsEditingSpecs(false);
+    setStatusNotice(`Updated room details for ${activeRoom.roomNumber}.`);
   };
 
   const handleStartEditFurnishings = () => {
@@ -1132,6 +1120,19 @@ export default function RoomsView({
                         </View>
 
                         <View style={{ marginTop: 10 }}>
+                          <Text style={styles.finInputLabel}>Monthly Maintenance (₹)</Text>
+                          <TextInput
+                            style={styles.financialInput}
+                            value={editMaintenance}
+                            onChangeText={setEditMaintenance}
+                            keyboardType="numeric"
+                            placeholder="0"
+                            placeholderTextColor={Palette.textMuted}
+                            accessibilityLabel="Monthly maintenance amount"
+                          />
+                        </View>
+
+                        <View style={{ marginTop: 10 }}>
                           <Text style={styles.finInputLabel}>Pending Balance</Text>
                           <TextInput
                             style={styles.financialInput}
@@ -1180,6 +1181,16 @@ export default function RoomsView({
                           <Text style={styles.finValue}>{activeRoom.depositAmount}</Text>
                         </TouchableOpacity>
 
+                        <TouchableOpacity
+                          style={styles.financialBox}
+                          activeOpacity={0.7}
+                          onPress={handleStartEditFinancials}
+                          accessibilityLabel="Edit maintenance"
+                        >
+                          <Text style={styles.finLabel}>Maintenance</Text>
+                          <Text style={styles.finValue}>{activeRoom.maintenanceAmount || '₹0'}</Text>
+                        </TouchableOpacity>
+
                         {(parseInt((activeRoom.pendingBalance || '').replace(/[^0-9]/g, ''), 10) || 0) > 0 ? (
                           <TouchableOpacity
                             style={styles.financialBox}
@@ -1196,8 +1207,77 @@ export default function RoomsView({
                     )}
 
                     {/* Unit Configuration Breakdown (Floors / Room Types only) */}
-                    {!isShop ? (
+                    {!isShop && isEditingSpecs ? (
+                      <View style={styles.financialEditCard}>
+                        <View style={styles.financialEditHeader}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Feather name="edit-3" size={Typography.iconSize.sm} color={Palette.accentText} />
+                            <Text style={styles.financialEditTitle}>Edit Room Details</Text>
+                          </View>
+                          <TouchableOpacity onPress={() => setIsEditingSpecs(false)} accessibilityLabel="Cancel editing room details">
+                            <Feather name="x" size={Typography.iconSize.base} color={Palette.textSecondary} />
+                          </TouchableOpacity>
+                        </View>
+                        <View style={styles.financialEditRow}>
+                          <View style={styles.financialEditCol}>
+                            <Text style={styles.finInputLabel}>Rooms</Text>
+                            <TextInput style={styles.financialInput} value={editRoomsCount} onChangeText={setEditRoomsCount} keyboardType="numeric" placeholder="0" placeholderTextColor={Palette.textMuted} accessibilityLabel="Number of rooms" />
+                          </View>
+                          <View style={styles.financialEditCol}>
+                            <Text style={styles.finInputLabel}>Bathrooms</Text>
+                            <TextInput style={styles.financialInput} value={editBathrooms} onChangeText={setEditBathrooms} keyboardType="numeric" placeholder="0" placeholderTextColor={Palette.textMuted} accessibilityLabel="Number of bathrooms" />
+                          </View>
+                        </View>
+                        <View style={[styles.financialEditRow, { marginTop: 10 }]}>
+                          <View style={styles.financialEditCol}>
+                            <Text style={styles.finInputLabel}>Balconies</Text>
+                            <TextInput style={styles.financialInput} value={editBalconies} onChangeText={setEditBalconies} keyboardType="numeric" placeholder="0" placeholderTextColor={Palette.textMuted} accessibilityLabel="Number of balconies" />
+                          </View>
+                          <View style={styles.financialEditCol}>
+                            <Text style={styles.finInputLabel}>Area (sq ft)</Text>
+                            <TextInput style={styles.financialInput} value={editArea} onChangeText={setEditArea} keyboardType="numeric" placeholder="0" placeholderTextColor={Palette.textMuted} accessibilityLabel="Area in square feet" />
+                          </View>
+                        </View>
+                        <Text style={[styles.finInputLabel, { marginTop: 10 }]}>Furnishing Status</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                          {FURNISHED_OPTIONS.map((opt) => {
+                            const selected = editFurnished === opt;
+                            return (
+                              <TouchableOpacity
+                                key={opt}
+                                onPress={() => setEditFurnished(selected ? null : opt)}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected }}
+                                style={{
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 8,
+                                  borderRadius: Radius.pill,
+                                  borderWidth: 1,
+                                  borderColor: selected ? Palette.primary : Palette.border,
+                                  backgroundColor: selected ? Palette.primary : 'transparent',
+                                }}
+                              >
+                                <Text style={{ color: selected ? Palette.onPrimary : Palette.text, fontSize: Typography.fontSize.sm }}>
+                                  {opt}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                        <View style={styles.financialEditActions}>
+                          <TouchableOpacity style={styles.financialCancelBtn} onPress={() => setIsEditingSpecs(false)} activeOpacity={0.7}>
+                            <Text style={styles.financialCancelText}>Cancel</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity style={styles.financialSaveBtn} onPress={handleSaveSpecs} activeOpacity={0.85}>
+                            <Text style={styles.financialSaveText}>Save</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : !isShop ? (
                       <>
+                        <TouchableOpacity onPress={handleStartEditSpecs} accessibilityRole="button" accessibilityLabel="Edit room details" activeOpacity={0.7} style={{ alignSelf: 'flex-end', marginBottom: 6 }}>
+                          <Text style={{ color: Palette.accentText, fontSize: Typography.fontSize.sm }}>Edit details</Text>
+                        </TouchableOpacity>
                         <View style={styles.specGrid}>
                           <View style={styles.specTile}>
                             <View style={styles.specTileTop}>
