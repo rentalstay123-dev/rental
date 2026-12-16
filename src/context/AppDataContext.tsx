@@ -11,14 +11,24 @@ import {
 } from '../constants/initialData';
 import {
   clearAllNotificationsInDb,
+  DEPOSIT_PAYMENT_CATEGORY,
+  normalizeRoomNumber,
+  RENT_PAYMENT_CATEGORY,
   clearWorkspaceRecords,
   deleteRoomAndRelated,
   deleteRoomsAndRelated,
   deleteStaffMember,
   deleteTransaction,
   ensureUserWorkspaceInitialized,
+  fetchOwnerServiceRequests,
   fetchRemoteOwnerWorkspace,
+  insertServiceRequest,
   OwnerWorkspaceRow,
+  serviceRequestToNotification,
+  type ServiceRequestPatch,
+  type ServiceRequestRow,
+  subscribeServiceRequests,
+  updateServiceRequest,
   recordPaymentBatch,
   saveOwnerProfile,
   saveRoomsFullList,
@@ -171,7 +181,19 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const [rentMetaByRoomId, setRentMetaByRoomId] = useState<Record<string, RoomRentMeta>>({});
   const [depositOverrides, setDepositOverrides] = useState<Record<string, RoomDepositOverride>>({});
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Owner-only notifications kept in the workspace JSON (system notices, legacy items)
+  const [workspaceNotifications, setNotifications] = useState<NotificationItem[]>([]);
+  // Requests shared with residents live in their own table (one row per request)
+  const [serviceRequests, setServiceRequests] = useState<ServiceRequestRow[]>([]);
+  const serviceRequestsRef = useRef<ServiceRequestRow[]>([]);
+  const notifications = useMemo(
+    () =>
+      [
+        ...workspaceNotifications,
+        ...serviceRequests.filter((r) => !r.owner_dismissed).map(serviceRequestToNotification),
+      ].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)),
+    [workspaceNotifications, serviceRequests]
+  );
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [isInitialLoading, setIsInitialLoading] = useState(() => !uid.startsWith('local-'));
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -180,13 +202,42 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const roomsRef = useRef(rooms);
   const rentMetaRef = useRef(rentMetaByRoomId);
   const notificationsRef = useRef(notifications);
+  const workspaceNotificationsRef = useRef(workspaceNotifications);
 
   useEffect(() => {
     settingsRef.current = settings;
     roomsRef.current = rooms;
     rentMetaRef.current = rentMetaByRoomId;
     notificationsRef.current = notifications;
-  }, [settings, rooms, rentMetaByRoomId, notifications]);
+    serviceRequestsRef.current = serviceRequests;
+    workspaceNotificationsRef.current = workspaceNotifications;
+  }, [settings, rooms, rentMetaByRoomId, notifications, serviceRequests, workspaceNotifications]);
+
+  const loadServiceRequests = useCallback(async () => {
+    if (uid.startsWith('local-')) return;
+    try {
+      const rows = await fetchOwnerServiceRequests(uid);
+      serviceRequestsRef.current = rows;
+      setServiceRequests(rows);
+    } catch (err) {
+      setSyncError(getFriendlySyncError(err));
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    if (uid.startsWith('local-')) return;
+    const t = setTimeout(() => {
+      void loadServiceRequests();
+    }, 0);
+    // Live updates when a resident or staff member changes a request
+    const unsubscribe = subscribeServiceRequests(`owner-${uid}`, () => {
+      void loadServiceRequests();
+    });
+    return () => {
+      clearTimeout(t);
+      unsubscribe();
+    };
+  }, [uid, loadServiceRequests]);
 
   const persistSafe = useCallback(
     async (action: () => Promise<void>) => {
@@ -306,6 +357,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
         email: userEmail,
         fullName: userName,
       });
+      void loadServiceRequests();
       if (remote) {
         applyRemoteWorkspaceRow(remote);
       } else {
@@ -318,7 +370,7 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     } catch (err) {
       setSyncError(getFriendlySyncError(err));
     }
-  }, [uid, userEmail, userName, applyRemoteWorkspaceRow]);
+  }, [uid, userEmail, userName, applyRemoteWorkspaceRow, loadServiceRequests]);
 
   useEffect(() => {
     if (uid.startsWith('local-')) return;
@@ -519,6 +571,34 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     [uid, persistSafe]
   );
 
+  const applyServiceRequestPatch = useCallback(
+    async (id: string, patch: ServiceRequestPatch) => {
+      const next = serviceRequestsRef.current.map((r) => (r.id === id ? { ...r, ...patch } : r));
+      serviceRequestsRef.current = next;
+      setServiceRequests(next);
+      await persistSafe(() => updateServiceRequest(id, patch));
+    },
+    [persistSafe]
+  );
+
+  /** Close the resident's open payment reports for a room once the owner records it. */
+  const resolvePaymentReports = useCallback(
+    async (roomNumber: string, category: string) => {
+      const key = normalizeRoomNumber(roomNumber);
+      const open = serviceRequestsRef.current.filter(
+        (r) =>
+          r.direction === 'to_owner' &&
+          r.category === category &&
+          r.status !== 'Resolved' &&
+          normalizeRoomNumber(r.room_number) === key
+      );
+      for (const row of open) {
+        await applyServiceRequestPatch(row.id, { status: 'Resolved', owner_read: true });
+      }
+    },
+    [applyServiceRequestPatch]
+  );
+
   const recordRentPayment = useCallback(
     async (input: RecordPaymentInput) => {
       const {
@@ -601,8 +681,9 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
       await persistSafe(() =>
         recordPaymentBatch(uid, nextMeta, updatedRoom, tx, paymentNotice)
       );
+      await resolvePaymentReports(room.roomNumber, RENT_PAYMENT_CATEGORY);
     },
-    [uid, persistSafe]
+    [uid, persistSafe, resolvePaymentReports]
   );
 
   const markRoomRentDue = useCallback(
@@ -642,8 +723,11 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
     async (roomNumber: string, override: RoomDepositOverride) => {
       setDepositOverrides((prev) => ({ ...prev, [roomNumber]: override }));
       await persistSafe(() => upsertDepositOverride(uid, roomNumber, override));
+      if (override.status === 'Held') {
+        await resolvePaymentReports(roomNumber, DEPOSIT_PAYMENT_CATEGORY);
+      }
     },
-    [uid, persistSafe]
+    [uid, persistSafe, resolvePaymentReports]
   );
 
   const addTransaction = useCallback(
@@ -678,6 +762,38 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
   const addNotification = useCallback(
     async (input: AddNotificationInput) => {
       const now = Date.now();
+      if (input.type === 'customer' && !uid.startsWith('local-')) {
+        // Requests to residents are shared rows the resident can read.
+        const targets =
+          input.roomNumber === 'Due Rooms'
+            ? roomsRef.current.filter((r) => r.status === 'Rent due').map((r) => r.roomNumber)
+            : [input.roomNumber];
+        const created: ServiceRequestRow[] = [];
+        await persistSafe(async () => {
+          for (const roomNumber of targets) {
+            created.push(
+              await insertServiceRequest({
+                ownerUserId: uid,
+                roomNumber,
+                direction: 'to_resident',
+                senderName: input.senderName,
+                phone: input.phone,
+                category: input.tag,
+                message: input.message,
+                priority: input.priority,
+                status: input.status,
+                assignedStaff: input.assignedStaff,
+              })
+            );
+          }
+        });
+        if (created.length > 0) {
+          const next = [...created, ...serviceRequestsRef.current];
+          serviceRequestsRef.current = next;
+          setServiceRequests(next);
+        }
+        return;
+      }
       const notice: NotificationItem = {
         id: `${input.type === 'customer' ? 'msg' : 'sys'}-${now}`,
         type: input.type,
@@ -702,30 +818,58 @@ export function AppDataProvider({ uid, userEmail, userName, children }: AppDataP
 
   const updateNotification = useCallback(
     async (noticeId: string, patch: Partial<NotificationItem>) => {
-      const target = notificationsRef.current.find((n) => n.id === noticeId);
+      if (serviceRequestsRef.current.some((r) => r.id === noticeId)) {
+        const rowPatch: ServiceRequestPatch = {};
+        if (patch.status) rowPatch.status = patch.status;
+        if (patch.priority) rowPatch.priority = patch.priority;
+        if (patch.assignedStaff !== undefined) rowPatch.assigned_staff = patch.assignedStaff;
+        if (patch.isRead !== undefined) rowPatch.owner_read = patch.isRead;
+        await applyServiceRequestPatch(noticeId, rowPatch);
+        return;
+      }
+      const target = workspaceNotificationsRef.current.find((n) => n.id === noticeId);
       if (!target) return;
       const updated = { ...target, ...patch };
       setNotifications((prev) => prev.map((n) => (n.id === noticeId ? updated : n)));
       await persistSafe(() => upsertNotification(uid, updated));
     },
-    [uid, persistSafe]
+    [uid, persistSafe, applyServiceRequestPatch]
   );
 
   const markNotificationRead = useCallback(
     async (noticeId: string) => {
-      const target = notificationsRef.current.find((n) => n.id === noticeId);
+      const row = serviceRequestsRef.current.find((r) => r.id === noticeId);
+      if (row) {
+        if (!row.owner_read) await applyServiceRequestPatch(noticeId, { owner_read: true });
+        return;
+      }
+      const target = workspaceNotificationsRef.current.find((n) => n.id === noticeId);
       if (!target || target.isRead) return;
       const updated = { ...target, isRead: true };
       setNotifications((prev) => prev.map((n) => (n.id === noticeId ? updated : n)));
       await persistSafe(() => upsertNotification(uid, updated));
     },
-    [uid, persistSafe]
+    [uid, persistSafe, applyServiceRequestPatch]
   );
 
   const clearNotifications = useCallback(async () => {
-    const ids = notificationsRef.current.map((n) => n.id);
+    const ids = workspaceNotificationsRef.current.map((n) => n.id);
     setNotifications([]);
-    await persistSafe(() => clearAllNotificationsInDb(uid, ids));
+    // Shared requests are only hidden for the owner; the resident keeps them.
+    const visibleRows = serviceRequestsRef.current.filter((r) => !r.owner_dismissed);
+    const nextRows = serviceRequestsRef.current.map((r) => ({
+      ...r,
+      owner_dismissed: true,
+      owner_read: true,
+    }));
+    serviceRequestsRef.current = nextRows;
+    setServiceRequests(nextRows);
+    await persistSafe(async () => {
+      await clearAllNotificationsInDb(uid, ids);
+      for (const row of visibleRows) {
+        await updateServiceRequest(row.id, { owner_dismissed: true, owner_read: true });
+      }
+    });
   }, [uid, persistSafe]);
 
   const upsertStaff = useCallback(

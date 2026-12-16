@@ -55,12 +55,16 @@ export default function CustomerPaymentsView({
   const { room, rentMeta, deposit, profile, ownerContact } = data;
 
   const isDue = rentMeta.currentStatus === 'Due' || rentMeta.currentStatus === 'Overdue';
+  // Rent payment reported to the owner, waiting for them to record it.
+  const isRentPending = isDue && rentMeta.statusBadgeText === 'Pending';
   const baseRentNum = parseRupeeAmount(room.monthlyRent);
   const maintNum = parseRupeeAmount(rentMeta.maintenanceAmount);
   const advanceNum = parseRupeeAmount(rentMeta.advancePayment);
   const totalDueNum = isDue ? Math.max(0, baseRentNum + maintNum - advanceNum) : 0;
 
   const isDepositPaid = deposit.status === 'Held' || deposit.status === 'Paid';
+  // Payment reported to the owner, waiting for them to record it.
+  const isDepositPending = deposit.status === 'Pending';
   const depositNumeric = parseRupeeAmount(room.depositAmount || deposit.amount);
 
   const [filter, setFilter] = useState<RentFilter>('All');
@@ -188,8 +192,9 @@ export default function CustomerPaymentsView({
   const rentStatusColors = getStatusColors(rentMeta.currentStatus);
   const depositStatusColors = getStatusColors(deposit.status);
 
-  const showDueRow = isDue && (filter === 'All' || filter === 'Due');
-  const showDepositDueRow = !isDepositPaid && (filter === 'All' || filter === 'Due');
+  const showDueRow = isDue && !isRentPending && (filter === 'All' || filter === 'Due');
+  const showDepositDueRow =
+    !isDepositPaid && !isDepositPending && (filter === 'All' || filter === 'Due');
   const filteredHistory =
     filter === 'Due' ? [] : rentMeta.history;
 
@@ -280,7 +285,14 @@ export default function CustomerPaymentsView({
                 </View>
               </View>
 
-              {isDue ? (
+              {isRentPending ? (
+                <View style={styles.paidNoteRow}>
+                  <Feather name="clock" size={15} color={Palette.status.due.text} />
+                  <Text style={styles.paidNoteText}>
+                    Payment reported · waiting for the owner to confirm.
+                  </Text>
+                </View>
+              ) : isDue ? (
                 <TouchableOpacity
                   style={styles.payNowButton}
                   activeOpacity={0.85}
@@ -321,6 +333,8 @@ export default function CustomerPaymentsView({
                 <Text style={styles.depositSub}>
                   {isDepositPaid
                     ? `Received ${deposit.dateReceived || 'on file'} · ${deposit.paymentMode || 'UPI'}`
+                    : isDepositPending
+                    ? 'Payment reported · waiting for the owner to confirm'
                     : 'Refundable move-in deposit · Payment pending'}
                 </Text>
               </View>
@@ -333,13 +347,13 @@ export default function CustomerPaymentsView({
                       { color: isDepositPaid ? depositStatusColors.text : Palette.status.due.text },
                     ]}
                   >
-                    {isDepositPaid ? deposit.status : 'Due'}
+                    {isDepositPaid ? deposit.status : isDepositPending ? 'Pending' : 'Due'}
                   </Text>
                 </View>
               </View>
             </View>
 
-            {!isDepositPaid ? (
+            {!isDepositPaid && !isDepositPending ? (
               <View style={styles.depositActionRow}>
                 <TouchableOpacity
                   style={styles.payDepositButton}

@@ -166,6 +166,22 @@ export interface WorkspaceSettings {
   autoReminder: boolean;
   maintenanceNotify: boolean;
   houseRules?: PropertyRule[];
+  roomAgreements?: RoomAgreementRecord[];
+}
+
+/** A signed lease agreement uploaded for a room (file lives in Supabase Storage). */
+export interface RoomAgreementRecord {
+  id: string;
+  roomNumber: string;
+  residentName: string;
+  fileName: string;
+  fileSize?: string;
+  /** Path in the private tenant-documents bucket. */
+  storagePath?: string;
+  /** Legacy device-only file URI (agreements saved before cloud storage). */
+  fileUri?: string;
+  uploadedAt: string;
+  status: 'Active' | 'Pending';
 }
 
 export type StaffStatus = 'Active' | 'On Leave';
@@ -236,6 +252,8 @@ export interface CustomerServiceRequest {
   roomNumber?: string;
   assignedTo?: string;
   ownerNote?: string;
+  /** True when the property owner or staff sent this to the resident. */
+  fromOwner?: boolean;
 }
 
 export interface CustomerNotice {
@@ -317,5 +335,30 @@ export interface CustomerWorkspaceData {
   leaseInfo: CustomerLeaseInfo;
   rules?: PropertyRule[];
   documents?: ResidentDocument[];
+  /** Signed agreement the owner uploaded for this room (read from the owner's workspace). */
+  ownerAgreement?: ResidentOwnerAgreement | null;
+}
+
+export interface ResidentOwnerAgreement {
+  fileName: string;
+  fileSize?: string;
+  uploadedAt?: string;
+  storagePath: string;
+}
+
+/** What a resident may read about their own room from the owner's workspace. */
+export interface ResidentRoomFromOwner {
+  furnishings: string[] | null;
+  agreement: ResidentOwnerAgreement | null;
+  /** The owner's deposit record for this room, if they have recorded one. */
+  deposit: RoomDepositOverride | null;
+  /** The standard deposit the owner set for this room. */
+  depositAmount: string | null;
+  /** The owner's entry for this room (rent, pending balance, status). */
+  ownerRoom: RoomItem | null;
+  /** The owner's rent record for this room, if any. */
+  rentMeta: RoomRentMeta | null;
+  /** The owner's rent cycle day setting. */
+  rentCycleDay: string | null;
 }
 

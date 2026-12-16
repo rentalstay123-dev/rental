@@ -9,12 +9,15 @@ import {
   Platform,
   Image,
   Modal,
+  Alert,
+  Linking,
 } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Feather } from '@expo/vector-icons';
 import { Palette, Radius, Typography } from '../../constants/theme';
 import { useCustomerData } from '../../context/CustomerDataContext';
+import { getSignedDocumentUrl } from '../../services/supabaseService';
 import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
 
 const ACCOUNTS_CARD_BG = require('../../../assets/accounts-card-bg.jpg');
@@ -59,8 +62,23 @@ export default function CustomerRulesAndDocsView({
   }, [refreshWorkspace]);
   const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
 
+  const ownerAgreement = data.ownerAgreement ?? null;
+
   const handleDownloadAgreement = async () => {
     setIsDownloading(true);
+    if (ownerAgreement) {
+      // The signed agreement the owner uploaded; short-lived private link.
+      try {
+        const signedUrl = await getSignedDocumentUrl(ownerAgreement.storagePath);
+        await Linking.openURL(signedUrl);
+        setDownloadSuccess(true);
+      } catch {
+        Alert.alert('Download Agreement', 'Could not open the agreement. Please try again.');
+      } finally {
+        setIsDownloading(false);
+      }
+      return;
+    }
     try {
       const html = `
         <!DOCTYPE html>
@@ -278,6 +296,13 @@ export default function CustomerRulesAndDocsView({
                       {leaseInfo.startDate} to {leaseInfo.endDate}
                     </Text>
                   </View>
+
+                  <Text style={styles.partyText}>
+                    <Text style={styles.partyLabel}>Signed copy: </Text>
+                    {ownerAgreement
+                      ? `${ownerAgreement.fileName}${ownerAgreement.uploadedAt ? ` · ${ownerAgreement.uploadedAt}` : ''}`
+                      : 'Not uploaded by the owner yet (Download gives a summary)'}
+                  </Text>
 
                   <TouchableOpacity
                     style={[styles.downloadAgreementBtn, isDownloading && { opacity: 0.7 }]}

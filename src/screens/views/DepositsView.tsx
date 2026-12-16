@@ -70,6 +70,9 @@ function getDepositStatusColor(status: DepositStatus): string {
       return Palette.status.paid.text;
     case 'Refunded':
       return Palette.primary;
+    case 'Due':
+    case 'Pending':
+      return Palette.status.due.text;
     case 'No Deposit':
     default:
       return Palette.textSecondary;
@@ -139,7 +142,7 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
       const isOccupied = room.status !== 'Vacant';
       const defaultNumeric = isOccupied ? parseRupeeAmount(room.depositAmount) : 0;
       const defaultAmount = isOccupied ? formatRupeeAmount(defaultNumeric) : '₹0';
-      const defaultDate = isOccupied ? room.joinedDate || formatShortDate() : '—';
+      const defaultDate = '—';
       const defaultMode: DepositPaymentMode = 'Bank Transfer';
 
       return {
@@ -152,18 +155,9 @@ export default function DepositsView({ onBack, rooms: propRooms }: DepositsViewP
         standardDeposit: room.depositAmount,
         dateReceived: defaultDate,
         paymentMode: defaultMode,
-        status: isOccupied ? 'Held' : 'No Deposit',
-        history: isOccupied
-          ? [
-              {
-                id: `init-${room.id}`,
-                title: 'Security Deposit Received',
-                amount: defaultAmount,
-                date: defaultDate,
-                mode: defaultMode,
-              },
-            ]
-          : [],
+        // Nothing recorded yet: the deposit is owed, not assumed collected.
+        status: isOccupied ? 'Due' : 'No Deposit',
+        history: [],
       };
     });
 

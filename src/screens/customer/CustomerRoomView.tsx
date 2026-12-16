@@ -103,24 +103,8 @@ export default function CustomerRoomView({
   };
 
   const isShop = isShopUnit(room);
-  const furnishings =
-    room.furnishings && room.furnishings.length > 0
-      ? room.furnishings
-      : isShop
-        ? [
-            'Rolling Shutter',
-            'Commercial Power Meter',
-            'Water Connection',
-            'Customer Parking',
-            'LED Lighting',
-          ]
-        : [
-            'Bed & Mattress',
-            'Wardrobe',
-            'Modular Kitchen',
-            'Geyser',
-            'Ceiling Fans',
-          ];
+  // Only what the owner actually listed for this unit.
+  const furnishings = room.furnishings ?? [];
 
   return (
     <ScrollView
@@ -245,6 +229,9 @@ export default function CustomerRoomView({
             {isShop ? 'FEATURES & UTILITIES' : 'INCLUDED FURNISHINGS'}
           </Text>
           <View style={styles.chipWrap}>
+            {furnishings.length === 0 ? (
+              <Text style={styles.amenityChipText}>Not listed by the owner yet</Text>
+            ) : null}
             {furnishings.map((item) => (
               <View key={item} style={styles.amenityChip}>
                 <Feather name="check" size={13} color={Palette.primary} />

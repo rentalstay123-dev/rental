@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   StyleSheet,
   Text,
@@ -12,20 +12,20 @@ import {
   RefreshControl,
   Alert,
   Image,
+  Linking,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Palette, Typography } from '../../constants/theme';
 import { useAppData } from '../../context/AppDataContext';
 import { KeyboardModalOverlay } from '../../components/KeyboardAwareShell';
 import { ListPageSkeleton, useShimmerGate } from '../../components/ShimmerLoader';
-import { createInitialPropertyRules } from '../../constants/customerInitialData';
-import type { PropertyRule } from '../../types/appData';
+import { getSignedDocumentUrl, uploadOwnerFile } from '../../services/supabaseService';
+import type { PropertyRule, RoomAgreementRecord } from '../../types/appData';
 
 function escapeHtml(str: string): string {
   return str
@@ -36,19 +36,7 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#039;');
 }
 
-const STORAGE_KEY_ADMIN_RULES = '@luvora_admin_rules';
-const STORAGE_KEY_ROOM_AGREEMENTS = '@luvora_room_agreements';
-
-export interface RoomAgreementRecord {
-  id: string;
-  roomNumber: string;
-  residentName: string;
-  fileName: string;
-  fileSize?: string;
-  fileUri?: string;
-  uploadedAt: string;
-  status: 'Active' | 'Pending';
-}
+export type { RoomAgreementRecord };
 
 type TabFilter = 'Agreement' | 'Rules';
 
@@ -58,12 +46,10 @@ interface PolicyViewProps {
 
 export default function PolicyView({ onBack }: PolicyViewProps) {
   const insets = useSafeAreaInsets();
-  const { profile, settings, rooms, isInitialLoading, refreshWorkspace, updateSettings } = useAppData();
+  const { uid, profile, settings, rooms, isInitialLoading, refreshWorkspace, updateSettings } = useAppData();
 
   // Tab: only 'Agreement' and 'Rules' ('All' removed)
   const [activeTab, setActiveTab] = useState<TabFilter>('Agreement');
-  const [rules, setRules] = useState<PropertyRule[]>([]);
-  const [agreements, setAgreements] = useState<RoomAgreementRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const showSkeleton = useShimmerGate(isInitialLoading || refreshing);
@@ -91,66 +77,29 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
   // Expanded rule details
   const [expandedRuleIds, setExpandedRuleIds] = useState<Record<string, boolean>>({});
 
-  // Load rules & agreements from AsyncStorage
-  useEffect(() => {
-    async function loadData() {
-      // 1. Load Rules (prefer synced workspace rules, then local store, then defaults)
-      try {
-        const remoteRules = settings.houseRules;
-        if (Array.isArray(remoteRules) && remoteRules.length > 0) {
-          setRules(remoteRules);
-        } else {
-          const storedRules = await AsyncStorage.getItem(STORAGE_KEY_ADMIN_RULES);
-          if (storedRules) {
-            const parsed = JSON.parse(storedRules) as PropertyRule[];
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              setRules(parsed);
-            } else {
-              setRules(createInitialPropertyRules());
-            }
-          } else {
-            setRules(createInitialPropertyRules());
-          }
-        }
-      } catch {
-        setRules(createInitialPropertyRules());
-      }
+  // Rules and agreements live in the owner's workspace settings (Supabase).
+  const rules = useMemo<PropertyRule[]>(
+    () => (Array.isArray(settings.houseRules) ? settings.houseRules : []),
+    [settings.houseRules]
+  );
+  const agreements = useMemo<RoomAgreementRecord[]>(
+    () => (Array.isArray(settings.roomAgreements) ? settings.roomAgreements : []),
+    [settings.roomAgreements]
+  );
 
-      // 2. Load Agreements
-      try {
-        const storedAgr = await AsyncStorage.getItem(STORAGE_KEY_ROOM_AGREEMENTS);
-        if (storedAgr) {
-          const parsedAgr = JSON.parse(storedAgr) as RoomAgreementRecord[];
-          if (Array.isArray(parsedAgr)) {
-            setAgreements(parsedAgr);
-          }
-        } else {
-          // Default initial record
-          const initialAgr: RoomAgreementRecord[] = [];
-          setAgreements(initialAgr);
-          await AsyncStorage.setItem(STORAGE_KEY_ROOM_AGREEMENTS, JSON.stringify(initialAgr));
-        }
-      } catch {
-        // Fallback silently
-      }
-    }
-    void loadData();
-  }, [settings.houseRules]);
+  const saveRules = useCallback(
+    async (newRules: PropertyRule[]) => {
+      await updateSettings({ houseRules: newRules });
+    },
+    [updateSettings]
+  );
 
-  const saveRulesToStorage = useCallback(async (newRules: PropertyRule[]) => {
-    setRules(newRules);
-    await AsyncStorage.setItem(STORAGE_KEY_ADMIN_RULES, JSON.stringify(newRules)).catch(() => {});
-    await updateSettings({ houseRules: newRules }).catch(() => {});
-  }, [updateSettings]);
-
-  const saveAgreementsToStorage = useCallback(async (newAgreements: RoomAgreementRecord[]) => {
-    try {
-      setAgreements(newAgreements);
-      await AsyncStorage.setItem(STORAGE_KEY_ROOM_AGREEMENTS, JSON.stringify(newAgreements));
-    } catch {
-      // Handled silently
-    }
-  }, []);
+  const saveAgreements = useCallback(
+    async (newAgreements: RoomAgreementRecord[]) => {
+      await updateSettings({ roomAgreements: newAgreements });
+    },
+    [updateSettings]
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -305,13 +254,22 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
       );
       const residentName = matchedRoom?.members?.[0]?.name || 'Resident';
 
+      const uploaded = await uploadOwnerFile({
+        bucket: 'tenant-documents',
+        ownerId: uid,
+        folder: 'agreements',
+        uri: pickedPdf.uri,
+        fileName: pickedPdf.name,
+        contentType: 'application/pdf',
+      });
+
       const newRecord: RoomAgreementRecord = {
         id: `agr-${Date.now()}`,
         roomNumber: effectiveSelectedRoomNumber.startsWith('Room') ? effectiveSelectedRoomNumber : `Room ${effectiveSelectedRoomNumber}`,
         residentName,
         fileName: pickedPdf.name,
         fileSize: pickedPdf.size,
-        fileUri: pickedPdf.uri,
+        storagePath: uploaded.path,
         uploadedAt: new Date().toLocaleDateString('en-IN', {
           day: '2-digit',
           month: 'short',
@@ -322,7 +280,7 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
 
       const filtered = agreements.filter((a) => a.roomNumber !== newRecord.roomNumber);
       const nextAgreements = [newRecord, ...filtered];
-      await saveAgreementsToStorage(nextAgreements);
+      await saveAgreements(nextAgreements);
 
       setPickedPdf(null);
 
@@ -332,8 +290,11 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
 
       setStatusNotice(`Agreement submitted successfully for ${newRecord.roomNumber}!`);
       setTimeout(() => setStatusNotice(null), 3500);
-    } catch {
-      setAgreementFormError('Failed to save agreement. Please try again.');
+    } catch (err) {
+      const message = (err as { message?: string })?.message;
+      setAgreementFormError(
+        message ? `Failed to save agreement: ${message}` : 'Failed to save agreement. Please try again.'
+      );
     } finally {
       setIsSubmittingAgreement(false);
     }
@@ -341,6 +302,15 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
 
   // Download Agreement PDF
   const handleDownloadAgreementPdf = async (agr: RoomAgreementRecord) => {
+    if (agr.storagePath) {
+      try {
+        const signedUrl = await getSignedDocumentUrl(agr.storagePath);
+        await Linking.openURL(signedUrl);
+      } catch {
+        Alert.alert('Download Agreement', 'Could not open the agreement. Please try again.');
+      }
+      return;
+    }
     if (agr.fileUri && (await Sharing.isAvailableAsync())) {
       try {
         await Sharing.shareAsync(agr.fileUri, {
@@ -382,7 +352,22 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
       return;
     }
 
-    const savedImage = ruleImageUri;
+    let savedImage: string;
+    try {
+      const uploaded = await uploadOwnerFile({
+        bucket: 'tenant-assets',
+        ownerId: uid,
+        folder: 'rules',
+        uri: ruleImageUri,
+        fileName: 'rule.jpg',
+        contentType: 'image/jpeg',
+      });
+      savedImage = uploaded.publicUrl ?? ruleImageUri;
+    } catch (err) {
+      const message = (err as { message?: string })?.message;
+      setRuleFormError(message ? `Could not upload the image: ${message}` : 'Could not upload the image.');
+      return;
+    }
 
     const newRule: PropertyRule = {
       id: `rule-${Date.now()}`,
@@ -394,7 +379,12 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
     };
 
     const nextRules = [newRule, ...rules];
-    await saveRulesToStorage(nextRules);
+    try {
+      await saveRules(nextRules);
+    } catch {
+      setRuleFormError('Could not save the rule. Please try again.');
+      return;
+    }
 
     // Reset Form
     setRuleImageUri(null);
@@ -416,7 +406,9 @@ export default function PolicyView({ onBack }: PolicyViewProps) {
         style: 'destructive',
         onPress: () => {
           const nextRules = rules.filter((r) => r.id !== ruleId);
-          void saveRulesToStorage(nextRules);
+          saveRules(nextRules).catch(() => {
+            Alert.alert('Remove Rule', 'Could not remove the rule. Please try again.');
+          });
         },
       },
     ]);

@@ -6,7 +6,13 @@ import {
   fetchTenantOwnerWorkspaces,
   updateOwnerWorkspaceColumn,
 } from '../../services/devPortalService';
-import type { OwnerWorkspaceRow } from '../../services/supabaseService';
+import {
+  fetchOwnerServiceRequests,
+  serviceRequestToNotification,
+  updateServiceRequest,
+  type OwnerWorkspaceRow,
+  type ServiceRequestPatch,
+} from '../../services/supabaseService';
 import type { NotificationItem, ServiceRequestStatus } from '../../types/appData';
 import { useDevPortal } from './DevPortalContext';
 import {
@@ -22,6 +28,8 @@ export default function DevRequestList() {
   const { activeTenant, session, goBack, canWriteOps } = useDevPortal();
   const [ownerWs, setOwnerWs] = useState<OwnerWorkspaceRow | null>(null);
   const [requests, setRequests] = useState<NotificationItem[]>([]);
+  // Ids of requests stored in the shared service_requests table
+  const [sharedIds, setSharedIds] = useState<Set<string>>(new Set());
   const [staffNames, setStaffNames] = useState<string[]>([]);
   const [assignTarget, setAssignTarget] = useState<NotificationItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +43,13 @@ export default function DevRequestList() {
       const wss = await fetchTenantOwnerWorkspaces(tenantId);
       const ws = wss[0] ?? null;
       setOwnerWs(ws);
-      setRequests(ws?.notifications ?? []);
+      const shared = ws ? await fetchOwnerServiceRequests(ws.user_id) : [];
+      setSharedIds(new Set(shared.map((r) => r.id)));
+      setRequests(
+        [...(ws?.notifications ?? []), ...shared.map(serviceRequestToNotification)].sort(
+          (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
+        )
+      );
       setStaffNames((ws?.staff ?? []).map((s) => s.name));
     } catch (err) {
       setToast({ msg: err instanceof Error ? err.message : 'Failed to load requests', type: 'error' });
@@ -56,11 +70,20 @@ export default function DevRequestList() {
     const nextList = requests.map((r) => (r.id === id ? { ...r, ...patch } : r));
     setRequests(nextList);
     try {
+      if (sharedIds.has(id)) {
+        const rowPatch: ServiceRequestPatch = {};
+        if (patch.status) rowPatch.status = patch.status;
+        if (patch.priority) rowPatch.priority = patch.priority;
+        if (patch.assignedStaff !== undefined) rowPatch.assigned_staff = patch.assignedStaff;
+        await updateServiceRequest(id, rowPatch);
+        setToast({ msg: 'Request updated.', type: 'success' });
+        return;
+      }
       await updateOwnerWorkspaceColumn({
         ownerUserId: ownerWs.user_id,
         tenantId: tenantId ?? null,
         column: 'notifications',
-        value: nextList,
+        value: nextList.filter((r) => !sharedIds.has(r.id)),
         actor: { uid: session.uid, role: session.role },
         action,
       });
@@ -74,7 +97,7 @@ export default function DevRequestList() {
     <View style={styles.container}>
       <DevPageHeader
         title="Service Requests & Alerts"
-        subtitle={`${requests.length} items in workspaces.notifications`}
+        subtitle={`${requests.length} requests and notifications`}
         onBack={goBack}
       />
       <DevToastBanner message={toast?.msg ?? null} type={toast?.type} onDismiss={() => setToast(null)} />

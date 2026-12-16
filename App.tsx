@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { supabase, getSupabaseAuthErrorMessage } from './src/config/supabase';
 import {
+  clearLocalUserData,
   fetchUserRole,
   purgeLegacyMockStorage,
   resolveWorkspaceOwnerId,
@@ -147,6 +148,9 @@ export default function App() {
         const supabaseUser = session?.user;
 
         if (!supabaseUser) {
+          if (event === 'SIGNED_OUT') {
+            void clearLocalUserData();
+          }
           if (authHoldRef.current) return;
           explicitRoleRef.current = null;
           setCurrentUser(null);
@@ -247,6 +251,7 @@ export default function App() {
       explicitRoleRef.current = null;
       authHoldRef.current = false;
       await supabase.auth.signOut().catch(() => {});
+      await clearLocalUserData();
       setWorkspaceOwnerId(null);
       setCurrentUser(null);
     } catch (error) {

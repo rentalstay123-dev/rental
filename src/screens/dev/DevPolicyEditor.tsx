@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { Palette, Radius, Typography } from '../../constants/theme';
-import { createInitialPropertyRules } from '../../constants/customerInitialData';
 import { supabase } from '../../config/supabase';
 import {
   fetchTenantOwnerWorkspaces,
@@ -14,7 +12,6 @@ import type { PropertyRule } from '../../types/appData';
 import { useDevPortal } from './DevPortalContext';
 import { DevBadge, DevButton, DevCard, DevPageHeader, DevToastBanner } from './DevUiPrimitives';
 
-const STORAGE_KEY_ADMIN_RULES = '@luvora_admin_rules';
 const DEFAULT_RULE_TITLE = 'Property Notice & Guidelines';
 const DEFAULT_RULE_SUMMARY = 'Attached photo notice';
 
@@ -28,29 +25,11 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
   const tenantId = activeTenant?.id ?? session.tenantId;
 
   const loadRules = useCallback(async () => {
-    const [wss, rawLocal] = await Promise.all([
-      fetchTenantOwnerWorkspaces(tenantId).catch(() => []),
-      AsyncStorage.getItem(STORAGE_KEY_ADMIN_RULES).catch(() => null),
-    ]);
+    const wss = await fetchTenantOwnerWorkspaces(tenantId).catch(() => []);
     const ws = wss[0] ?? null;
     setOwnerWs(ws);
     const settingsRules = (ws?.settings as unknown as { houseRules?: PropertyRule[] })?.houseRules;
-    if (Array.isArray(settingsRules) && settingsRules.length > 0) {
-      setRules(settingsRules);
-      return;
-    }
-    if (rawLocal) {
-      try {
-        const parsed = JSON.parse(rawLocal) as PropertyRule[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRules(parsed);
-          return;
-        }
-      } catch {
-        // fallback below
-      }
-    }
-    setRules(createInitialPropertyRules());
+    setRules(Array.isArray(settingsRules) ? settingsRules : []);
   }, [tenantId]);
 
   useEffect(() => {
@@ -62,7 +41,6 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
 
   const persistRules = async (nextRules: PropertyRule[], action: string) => {
     setRules(nextRules);
-    await AsyncStorage.setItem(STORAGE_KEY_ADMIN_RULES, JSON.stringify(nextRules)).catch(() => {});
     if (ownerWs) {
       await updateOwnerWorkspaceColumn({
         ownerUserId: ownerWs.user_id,
@@ -103,20 +81,18 @@ export default function DevPolicyEditor({ embedded = false }: { embedded?: boole
       });
       if (res.canceled || !res.assets?.[0]?.uri) return;
       const uri = res.assets[0].uri;
-      try {
-        const resp = await fetch(uri);
-        const blob = await resp.blob();
-        const path = `${tenantId ?? 'global'}/policy-${Date.now()}.jpg`;
-        const { error } = await supabase.storage.from('tenant-assets').upload(path, blob, { upsert: true });
-        if (!error) {
-          const { data: pub } = supabase.storage.from('tenant-assets').getPublicUrl(path);
-          setImageUri(pub.publicUrl);
-          return;
-        }
-      } catch {
-        // fall back to local URI
+      const body = await fetch(uri).then((resp) => resp.arrayBuffer());
+      const path = `${tenantId ?? 'global'}/policy-${Date.now()}.jpg`;
+      const { error } = await supabase.storage
+        .from('tenant-assets')
+        .upload(path, body, { contentType: 'image/jpeg', upsert: true });
+      if (error) {
+        // Never save a device-only file path: residents on other phones could not open it.
+        setToast({ msg: `Could not upload rule image: ${error.message}`, type: 'error' });
+        return;
       }
-      setImageUri(uri);
+      const { data: pub } = supabase.storage.from('tenant-assets').getPublicUrl(path);
+      setImageUri(pub.publicUrl);
     } catch {
       setToast({ msg: 'Could not pick rule image.', type: 'error' });
     }

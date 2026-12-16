@@ -2,29 +2,40 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createInitialCustomerData,
-  createInitialPropertyRules,
   createInitialResidentDocuments,
 } from '../constants/customerInitialData';
 import {
   ensureCustomerWorkspaceInitialized,
+  DEPOSIT_PAYMENT_CATEGORY,
+  deleteServiceRequestRow,
+  fetchResidentHouseRules,
+  fetchResidentRoomFromOwner,
+  fetchResidentServiceRequests,
+  insertServiceRequest,
+  RENT_PAYMENT_CATEGORY,
+  serviceRequestToCustomerRequest,
+  type ServiceRequestRow,
+  subscribeServiceRequests,
+  updateServiceRequest,
   saveCustomerWorkspace,
   subscribeCustomerWorkspace,
 } from '../services/supabaseService';
 import { getGlobalMaintenanceMessage, isGlobalMaintenanceActive } from './AppRuntimeContext';
 import type {
-  CustomerNotice,
   CustomerProfile,
   CustomerServiceRequest,
   CustomerWorkspaceData,
-  DepositPaymentMode,
   PaymentMode,
   PaymentRecord,
+  PropertyRule,
   ResidentDocument,
+  ResidentRoomFromOwner,
   RoomDepositOverride,
   ServiceRequestPriority,
   ServiceRequestStatus,
 } from '../types/appData';
 import {
+  deriveRoomRentList,
   formatRupeeAmount,
   formatShortDate,
   MONTHS_FULL,
@@ -107,6 +118,61 @@ export function CustomerDataProvider({
   );
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  // House rules, furnishings and the signed agreement are owned by the property
+  // owner and read from their workspace (the resident row is a separate copy).
+  const [houseRules, setHouseRules] = useState<PropertyRule[]>([]);
+  const [ownerRoom, setOwnerRoom] = useState<ResidentRoomFromOwner | null>(null);
+  // Requests are shared rows the owner and staff also see.
+  const [sharedRequests, setSharedRequests] = useState<ServiceRequestRow[]>([]);
+  const sharedRequestsRef = useRef<ServiceRequestRow[]>([]);
+
+  const setSharedRequestRows = useCallback((rows: ServiceRequestRow[]) => {
+    sharedRequestsRef.current = rows;
+    setSharedRequests(rows);
+  }, []);
+
+  const loadSharedRequests = useCallback(async () => {
+    if (uid.startsWith('local-')) return;
+    try {
+      setSharedRequestRows(await fetchResidentServiceRequests());
+    } catch (err) {
+      setSyncError(getFriendlySyncError(err));
+    }
+  }, [uid, setSharedRequestRows]);
+
+
+  const loadHouseRules = useCallback(async () => {
+    if (uid.startsWith('local-')) return;
+    const [rulesResult, roomResult] = await Promise.allSettled([
+      fetchResidentHouseRules(),
+      fetchResidentRoomFromOwner(),
+    ]);
+    // Keep the last known values if a lookup fails
+    if (rulesResult.status === 'fulfilled') setHouseRules(rulesResult.value);
+    if (roomResult.status === 'fulfilled') setOwnerRoom(roomResult.value);
+  }, [uid]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void loadHouseRules();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [loadHouseRules]);
+
+  useEffect(() => {
+    if (uid.startsWith('local-')) return;
+    const t = setTimeout(() => {
+      void loadSharedRequests();
+    }, 0);
+    const unsubscribe = subscribeServiceRequests(`resident-${uid}`, () => {
+      void loadSharedRequests();
+      void loadHouseRules();
+    });
+    return () => {
+      clearTimeout(t);
+      unsubscribe();
+    };
+  }, [uid, loadSharedRequests, loadHouseRules]);
 
   const dataRef = useRef(data);
   useEffect(() => {
@@ -170,9 +236,6 @@ export function CustomerDataProvider({
               await AsyncStorage.setItem(getStorageKey(uid), JSON.stringify(parsed)).catch(() => {});
               await AsyncStorage.setItem(resetKey, 'true').catch(() => {});
             }
-            if (!parsed.rules || parsed.rules.length === 0) {
-              parsed.rules = createInitialPropertyRules();
-            }
             if (!parsed.documents || parsed.documents.length === 0) {
               parsed.documents = createInitialResidentDocuments(parsed.room?.roomNumber);
             }
@@ -212,9 +275,6 @@ export function CustomerDataProvider({
             await AsyncStorage.setItem(getStorageKey(uid), JSON.stringify(initialized)).catch(() => {});
             await AsyncStorage.setItem(resetKey, 'true').catch(() => {});
           }
-          if (!initialized.rules || initialized.rules.length === 0) {
-            initialized.rules = createInitialPropertyRules();
-          }
           if (!initialized.documents || initialized.documents.length === 0) {
             initialized.documents = createInitialResidentDocuments(initialized.room?.roomNumber);
           }
@@ -235,9 +295,6 @@ export function CustomerDataProvider({
         { email: userEmail, fullName: userName },
         (remote) => {
           if (!isMounted) return;
-          if (!remote.rules || remote.rules.length === 0) {
-            remote.rules = createInitialPropertyRules();
-          }
           if (!remote.documents || remote.documents.length === 0) {
             remote.documents = createInitialResidentDocuments(remote.room?.roomNumber);
           }
@@ -275,79 +332,51 @@ export function CustomerDataProvider({
       });
       setData(fresh);
       setSyncError(null);
+      void loadHouseRules();
+      void loadSharedRequests();
     } catch (err) {
       setSyncError(getFriendlySyncError(err));
     }
-  }, [uid, userEmail, userName]);
+  }, [uid, userEmail, userName, loadHouseRules, loadSharedRequests]);
 
   const payRent = useCallback(
     async ({ paidNum, mode, referenceNote }: CustomerPayRentInput): Promise<PaymentRecord> => {
       const current = dataRef.current;
       const now = new Date();
       const dateStr = formatShortDate(now);
-      const monthLabel = `${MONTHS_FULL[now.getMonth()]} Rent`;
+      const amount = formatRupeeAmount(paidNum);
+      const note = referenceNote?.trim();
+      const isAdvance = current.rentMeta.currentStatus === 'Paid';
+      const title = note || (isAdvance ? 'Advance Rent Payment' : `${MONTHS_FULL[now.getMonth()]} Rent`);
 
-      const isAlreadyPaid = current.rentMeta.currentStatus === 'Paid';
-      const monthlyBase = parseRupeeAmount(current.room.monthlyRent);
-      const currentAdvance = parseRupeeAmount(current.rentMeta.advancePayment);
-      const nextAdvanceTotal = isAlreadyPaid
-        ? currentAdvance + paidNum
-        : currentAdvance + Math.max(0, paidNum - monthlyBase);
+      // Rent belongs to the owner's records: report the payment to them.
+      // It shows as Pending until the owner records it on their Rent screen.
+      const row = await insertServiceRequest({
+        roomNumber: current.room.roomNumber,
+        direction: 'to_owner',
+        senderName: current.profile.fullName || 'Resident',
+        phone: current.profile.phone || undefined,
+        category: RENT_PAYMENT_CATEGORY,
+        title: `${title} paid · ${amount}`,
+        message: `Resident reports paying ${amount} (${title}) via ${mode} on ${dateStr}${
+          note && note !== title ? ` (ref: ${note})` : ''
+        }. Please record it on the Rent screen.`,
+        priority: 'Normal',
+        amount: paidNum,
+        paymentMode: mode,
+      });
+      setSharedRequestRows([row, ...sharedRequestsRef.current]);
 
-      const recordTitle = referenceNote?.trim()
-        ? referenceNote.trim()
-        : isAlreadyPaid
-        ? 'Advance Rent Payment'
-        : monthLabel;
-
-      const record: PaymentRecord = {
-        id: `cpay-${now.getTime()}`,
-        title: recordTitle,
-        amount: formatRupeeAmount(paidNum),
+      return {
+        id: row.id,
+        title,
+        amount,
         date: dateStr,
-        status: 'Paid',
+        status: 'Pending',
         method: mode,
       };
-
-      const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      const nextDueDate = formatShortDate(nextMonth);
-
-      const newNotice: CustomerNotice = {
-        id: `cnot-pay-${now.getTime()}`,
-        category: 'Billing',
-        title: isAlreadyPaid
-          ? `Advance Rent Paid · ${current.room.roomNumber}`
-          : `Rent Paid · ${current.room.roomNumber}`,
-        message: isAlreadyPaid
-          ? `Advance payment of ${formatRupeeAmount(paidNum)} via ${mode} credited on ${dateStr}.`
-          : `Payment of ${formatRupeeAmount(paidNum)} via ${mode} confirmed on ${dateStr}.`,
-        timeLabel: 'Just now',
-        createdAt: now.getTime(),
-        isRead: false,
-      };
-
-      const next: CustomerWorkspaceData = {
-        ...current,
-        room: {
-          ...current.room,
-          status: 'Occupied',
-        },
-        rentMeta: {
-          ...current.rentMeta,
-          currentStatus: 'Paid',
-          statusBadgeText: 'Paid',
-          dueDate: nextDueDate,
-          advancePayment: formatRupeeAmount(nextAdvanceTotal),
-          history: [record, ...current.rentMeta.history],
-        },
-        notices: [newNotice, ...current.notices],
-      };
-
-      setData(next);
-      await persistData(next);
-      return record;
     },
-    [persistData]
+    [setSharedRequestRows]
   );
 
   const payDeposit = useCallback(
@@ -355,64 +384,37 @@ export function CustomerDataProvider({
       const current = dataRef.current;
       const now = new Date();
       const dateStr = formatShortDate(now);
-      const title = referenceNote?.trim()
-        ? `Security Deposit (${referenceNote.trim()})`
-        : 'Security Deposit';
+      const amount = formatRupeeAmount(paidNum);
+      const note = referenceNote?.trim();
 
-      const record: PaymentRecord = {
-        id: `cdep-pay-${now.getTime()}`,
-        title,
-        amount: formatRupeeAmount(paidNum),
+      // The deposit belongs to the owner's records: report the payment to them.
+      // It shows as Pending until the owner records it as collected.
+      const row = await insertServiceRequest({
+        roomNumber: current.room.roomNumber,
+        direction: 'to_owner',
+        senderName: current.profile.fullName || 'Resident',
+        phone: current.profile.phone || undefined,
+        category: DEPOSIT_PAYMENT_CATEGORY,
+        title: `Security deposit paid · ${amount}`,
+        message: `Resident reports paying the security deposit of ${amount} via ${mode} on ${dateStr}${
+          note ? ` (ref: ${note})` : ''
+        }. Please confirm it in Deposits.`,
+        priority: 'Normal',
+        amount: paidNum,
+        paymentMode: mode,
+      });
+      setSharedRequestRows([row, ...sharedRequestsRef.current]);
+
+      return {
+        id: row.id,
+        title: note ? `Security Deposit (${note})` : 'Security Deposit',
+        amount,
         date: dateStr,
-        status: 'Paid',
+        status: 'Pending',
         method: mode,
       };
-
-      const newNotice: CustomerNotice = {
-        id: `cnot-dep-${now.getTime()}`,
-        category: 'Billing',
-        title: `Security Deposit Paid · ${current.room.roomNumber}`,
-        message: `Security deposit of ${formatRupeeAmount(paidNum)} via ${mode} received and held on ${dateStr}.`,
-        timeLabel: 'Just now',
-        createdAt: now.getTime(),
-        isRead: false,
-      };
-
-      const nextDeposit = {
-        ...current.deposit,
-        amount: formatRupeeAmount(paidNum),
-        numericAmount: paidNum,
-        dateReceived: dateStr,
-        paymentMode: mode as DepositPaymentMode,
-        status: 'Held' as const,
-        history: [
-          {
-            id: `dep-hist-${now.getTime()}`,
-            title: 'Security Deposit Paid',
-            amount: formatRupeeAmount(paidNum),
-            date: dateStr,
-            mode: mode as DepositPaymentMode,
-            note: referenceNote?.trim() || 'Refundable upon move-out inspection',
-          },
-          ...(current.deposit?.history || []),
-        ],
-      };
-
-      const next: CustomerWorkspaceData = {
-        ...current,
-        deposit: nextDeposit,
-        rentMeta: {
-          ...current.rentMeta,
-          history: [record, ...current.rentMeta.history],
-        },
-        notices: [newNotice, ...current.notices],
-      };
-
-      setData(next);
-      await persistData(next);
-      return record;
     },
-    [persistData]
+    [setSharedRequestRows]
   );
 
   const unpayDeposit = useCallback(async () => {
@@ -452,50 +454,38 @@ export function CustomerDataProvider({
       roomNumber,
     }: CreateServiceRequestInput): Promise<CustomerServiceRequest> => {
       const current = dataRef.current;
-      const now = new Date();
       const targetRoom = roomNumber?.trim() || current.room.roomNumber;
-      const newReq: CustomerServiceRequest = {
-        id: `creq-${now.getTime()}`,
+      // One shared row: the owner and staff see it in their Requests list.
+      const row = await insertServiceRequest({
+        roomNumber: targetRoom,
+        direction: 'to_owner',
+        senderName: current.profile.fullName || 'Resident',
+        phone: current.profile.phone || undefined,
         category: category.trim(),
         title: title.trim(),
-        description: description.trim(),
+        message: description.trim(),
         priority,
-        status: 'Open',
-        createdAt: now.getTime(),
-        timeLabel: 'Just now',
-        roomNumber: targetRoom,
-        ownerNote: 'Submitted to property manager for review.',
-      };
-
-      const confirmationNotice: CustomerNotice = {
-        id: `cnotif-req-${now.getTime()}`,
-        category: category.toLowerCase().includes('billing')
-          ? 'Billing'
-          : category.toLowerCase().includes('maint') || category.toLowerCase().includes('clean')
-          ? 'Maintenance'
-          : 'Property',
-        title: `Request: ${title.trim()}`,
-        message: `Your request (${category.trim()} · ${priority}) has been delivered for ${targetRoom}.`,
-        timeLabel: 'Just now',
-        createdAt: now.getTime(),
-        isRead: false,
-      };
-
-      const next: CustomerWorkspaceData = {
-        ...current,
-        requests: [newReq, ...current.requests],
-        notices: [confirmationNotice, ...current.notices],
-      };
-
-      setData(next);
-      await persistData(next);
-      return newReq;
+      });
+      setSharedRequestRows([row, ...sharedRequestsRef.current]);
+      return serviceRequestToCustomerRequest(row);
     },
-    [persistData]
+    [setSharedRequestRows]
   );
 
   const updateServiceRequestStatus = useCallback(
     async (requestId: string, status: ServiceRequestStatus) => {
+      if (sharedRequestsRef.current.some((r) => r.id === requestId)) {
+        setSharedRequestRows(
+          sharedRequestsRef.current.map((r) => (r.id === requestId ? { ...r, status } : r))
+        );
+        try {
+          await updateServiceRequest(requestId, { status });
+        } catch (err) {
+          setSyncError(getFriendlySyncError(err));
+          void loadSharedRequests();
+        }
+        return;
+      }
       const current = dataRef.current;
       const next: CustomerWorkspaceData = {
         ...current,
@@ -506,11 +496,21 @@ export function CustomerDataProvider({
       setData(next);
       await persistData(next);
     },
-    [persistData]
+    [persistData, setSharedRequestRows, loadSharedRequests]
   );
 
   const deleteServiceRequest = useCallback(
     async (requestId: string) => {
+      if (sharedRequestsRef.current.some((r) => r.id === requestId)) {
+        setSharedRequestRows(sharedRequestsRef.current.filter((r) => r.id !== requestId));
+        try {
+          await deleteServiceRequestRow(requestId);
+        } catch (err) {
+          setSyncError(getFriendlySyncError(err));
+          void loadSharedRequests();
+        }
+        return;
+      }
       const current = dataRef.current;
       const next: CustomerWorkspaceData = {
         ...current,
@@ -519,7 +519,7 @@ export function CustomerDataProvider({
       setData(next);
       await persistData(next);
     },
-    [persistData]
+    [persistData, setSharedRequestRows, loadSharedRequests]
   );
 
   const markNoticeRead = useCallback(
@@ -632,10 +632,96 @@ export function CustomerDataProvider({
     [persistData]
   );
 
+  // What the resident sees: their own copy, overlaid with what the owner owns
+  // (rules, furnishings, deposit, shared requests) so both sides always agree.
+  const dataWithRules = useMemo<CustomerWorkspaceData>(() => {
+    const standardDeposit = ownerRoom?.depositAmount || data.room.depositAmount;
+    const ownerDeposit = ownerRoom?.deposit ?? null;
+    let deposit: RoomDepositOverride = ownerDeposit
+      ? { ...data.deposit, ...ownerDeposit }
+      : {
+          ...data.deposit,
+          amount: formatRupeeAmount(parseRupeeAmount(standardDeposit || '0')),
+          numericAmount: parseRupeeAmount(standardDeposit || '0'),
+          deductedAmount: '₹0',
+          numericDeducted: 0,
+          dateReceived: '',
+          status: 'Due',
+          history: [],
+        };
+    const settled = deposit.status === 'Held' || deposit.status === 'Paid' || deposit.status === 'Refunded';
+    const reportedPayment = sharedRequests.find(
+      (r) => r.direction === 'to_owner' && r.category === DEPOSIT_PAYMENT_CATEGORY && r.status !== 'Resolved'
+    );
+    if (!settled && reportedPayment) {
+      deposit = { ...deposit, status: 'Pending' };
+    }
+    // Rent status, amounts and recorded payments come from the owner's record,
+    // resolved exactly the way the owner's Rent screen resolves them.
+    let rentMeta = data.rentMeta;
+    let monthlyRent = data.room.monthlyRent;
+    if (ownerRoom?.ownerRoom) {
+      const ownerRent = deriveRoomRentList(
+        [{ ...ownerRoom.ownerRoom, members: ownerRoom.ownerRoom.members ?? [] }],
+        ownerRoom.rentMeta ? { [ownerRoom.ownerRoom.id]: ownerRoom.rentMeta } : {},
+        'Monthly',
+        ownerRoom.rentCycleDay ?? undefined
+      )[0];
+      if (ownerRent) {
+        monthlyRent = ownerRent.monthlyRent;
+        rentMeta = {
+          roomId: ownerRent.id,
+          maintenanceAmount: ownerRoom.rentMeta?.maintenanceAmount ?? '₹0',
+          advancePayment: ownerRent.advancePayment,
+          dueDate: ownerRent.dueDate,
+          paymentCycle: ownerRent.paymentCycle,
+          currentStatus: ownerRent.currentStatus,
+          statusBadgeText: ownerRent.statusBadgeText,
+          history: ownerRent.history,
+        };
+      }
+    }
+    // Payments the resident reported that the owner has not recorded yet.
+    const reportedPayments = sharedRequests.filter(
+      (r) =>
+        r.direction === 'to_owner' &&
+        r.status !== 'Resolved' &&
+        (r.category === RENT_PAYMENT_CATEGORY || r.category === DEPOSIT_PAYMENT_CATEGORY)
+    );
+    const pendingRecords: PaymentRecord[] = reportedPayments.map((r) => ({
+      id: r.id,
+      title: r.category === DEPOSIT_PAYMENT_CATEGORY ? 'Security Deposit' : r.title?.split(' paid ·')[0] || 'Rent',
+      amount: formatRupeeAmount(Number(r.amount ?? 0)),
+      date: formatShortDate(new Date(r.created_at)),
+      status: 'Pending',
+      method: r.payment_mode ?? undefined,
+    }));
+    const rentReported = reportedPayments.some((r) => r.category === RENT_PAYMENT_CATEGORY);
+    if (rentReported && rentMeta.currentStatus !== 'Paid') {
+      rentMeta = { ...rentMeta, statusBadgeText: 'Pending' };
+    }
+    rentMeta = { ...rentMeta, history: [...pendingRecords, ...rentMeta.history] };
+
+    return {
+      ...data,
+      rules: houseRules,
+      room: {
+        ...data.room,
+        monthlyRent,
+        depositAmount: standardDeposit,
+        furnishings: ownerRoom?.furnishings ?? [],
+      },
+      rentMeta,
+      deposit,
+      requests: sharedRequests.map(serviceRequestToCustomerRequest),
+      ownerAgreement: ownerRoom?.agreement ?? null,
+    };
+  }, [data, houseRules, ownerRoom, sharedRequests]);
+
   const value = useMemo<CustomerDataContextValue>(
     () => ({
       uid,
-      data,
+      data: dataWithRules,
       isInitialLoading,
       syncError,
       dismissSyncError,
@@ -655,7 +741,7 @@ export function CustomerDataProvider({
     }),
     [
       uid,
-      data,
+      dataWithRules,
       isInitialLoading,
       syncError,
       dismissSyncError,

@@ -90,15 +90,7 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
     balconies: 1,
     furnished: 'Semi-Furnished',
     areaSqFt: '620 sq ft',
-    furnishings: [
-      'Queen Bed & Mattress',
-      '2-Door Wardrobe',
-      'Split AC',
-      'Modular Kitchen',
-      'Geyser',
-      'Ceiling Fans (2)',
-      'LED Tube Lights',
-    ],
+    furnishings: [],
   },
   '2bhk': {
     roomsCount: 3,
@@ -106,16 +98,7 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
     balconies: 2,
     furnished: 'Fully Furnished',
     areaSqFt: '980 sq ft',
-    furnishings: [
-      'Double Beds (2)',
-      'Wardrobes (2)',
-      'Sofa Set (3-Seater)',
-      '4-Seater Dining Table',
-      'Split ACs (2)',
-      'Modular Kitchen',
-      'Geysers (2)',
-      'Washing Machine',
-    ],
+    furnishings: [],
   },
   '3bhk': {
     roomsCount: 4,
@@ -123,16 +106,7 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
     balconies: 2,
     furnished: 'Fully Furnished',
     areaSqFt: '1,350 sq ft',
-    furnishings: [
-      'King & Queen Beds (3)',
-      'Wardrobes (3)',
-      'L-Shaped Sofa & Center Table',
-      '6-Seater Dining Table',
-      'Split ACs (3)',
-      'Modular Kitchen & Chimney',
-      'Geysers (3)',
-      'Refrigerator & TV Unit',
-    ],
+    furnishings: [],
   },
   studio1rk: {
     roomsCount: 1,
@@ -140,14 +114,7 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
     balconies: 1,
     furnished: 'Semi-Furnished',
     areaSqFt: '380 sq ft',
-    furnishings: [
-      'Queen Bed & Mattress',
-      'Study Desk & Chair',
-      '2-Door Wardrobe',
-      'Kitchenette Counter',
-      'Geyser',
-      'Ceiling Fan',
-    ],
+    furnishings: [],
   },
   shop: {
     roomsCount: 1,
@@ -155,13 +122,7 @@ const DEFAULT_SPECS_BY_TYPE: Record<string, ResolvedRoomSpecs> = {
     balconies: 0,
     furnished: 'Unfurnished',
     areaSqFt: '450 sq ft',
-    furnishings: [
-      'Rolling Shutter',
-      'Commercial Power Meter',
-      'Water Connection',
-      'Customer Parking',
-      'LED Lighting',
-    ],
+    furnishings: [],
   },
 };
 
@@ -220,7 +181,8 @@ export const getRoomSpecs = (room: RoomItem): ResolvedRoomSpecs => {
     bathrooms: room.bathrooms ?? fallback.bathrooms,
     balconies: room.balconies ?? fallback.balconies,
     furnished: room.furnished ?? fallback.furnished,
-    furnishings: room.furnishings && room.furnishings.length > 0 ? room.furnishings : fallback.furnishings,
+    // Furnishings are only what the owner entered; never invent a list.
+    furnishings: room.furnishings ?? [],
     areaSqFt: room.areaSqFt ?? fallback.areaSqFt,
   };
 };
@@ -486,6 +448,8 @@ export default function RoomsView({
 
   // Financial inline editing state
   const [isEditingFinancials, setIsEditingFinancials] = useState(false);
+  const [isEditingFurnishings, setIsEditingFurnishings] = useState(false);
+  const [editFurnishings, setEditFurnishings] = useState('');
   const [editRent, setEditRent] = useState('');
   const [editDeposit, setEditDeposit] = useState('');
   const [editPendingBalance, setEditPendingBalance] = useState('0');
@@ -655,6 +619,28 @@ export default function RoomsView({
     setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
     setIsEditingFinancials(false);
     setStatusNotice(`Updated financial details for ${activeRoom.roomNumber}.`);
+  };
+
+  const handleStartEditFurnishings = () => {
+    if (!activeRoom) return;
+    setEditFurnishings((activeRoom.furnishings ?? []).join(', '));
+    setIsEditingFurnishings(true);
+  };
+
+  const handleSaveFurnishings = () => {
+    if (!activeRoom) return;
+    const items = Array.from(
+      new Set(
+        editFurnishings
+          .split(/[,\n]/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+      )
+    );
+    const updatedRoom: RoomItem = { ...activeRoom, furnishings: items };
+    setRooms(rooms.map((r) => (r.id === activeRoom.id ? updatedRoom : r)));
+    setIsEditingFurnishings(false);
+    setStatusNotice(`Updated furnishings for ${activeRoom.roomNumber}.`);
   };
 
   const updateMemberDraft = (patch: Partial<BookingMemberDraft>) => {
@@ -1324,16 +1310,58 @@ export default function RoomsView({
                     <View style={styles.detailsCard}>
                       <View style={styles.cardHeaderRow}>
                         <Text style={styles.cardHeaderTitle}>FURNITURE & FIXTURES</Text>
-                        <Text style={styles.cardHeaderCount}>{specs.furnishings.length} Items</Text>
+                        <TouchableOpacity
+                          onPress={isEditingFurnishings ? () => setIsEditingFurnishings(false) : handleStartEditFurnishings}
+                          activeOpacity={0.7}
+                          accessibilityLabel={isEditingFurnishings ? 'Cancel editing furnishings' : 'Edit furnishings'}
+                        >
+                          <Text style={styles.cardHeaderCount}>
+                            {isEditingFurnishings ? 'Cancel' : `${specs.furnishings.length} Items · Edit`}
+                          </Text>
+                        </TouchableOpacity>
                       </View>
-                      <View style={styles.furnitureGrid}>
-                        {specs.furnishings.map((item) => (
-                          <View key={item} style={styles.furnitureChip}>
-                            <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
-                            <Text style={styles.furnitureChipText}>{item}</Text>
+                      {isEditingFurnishings ? (
+                        <View>
+                          <Text style={styles.finInputLabel}>Items, separated by commas</Text>
+                          <TextInput
+                            style={[styles.financialInput, { minHeight: 72, textAlignVertical: 'top' }]}
+                            value={editFurnishings}
+                            onChangeText={setEditFurnishings}
+                            placeholder="Bed, Wardrobe, Geyser"
+                            placeholderTextColor={Palette.textMuted}
+                            multiline
+                            autoFocus
+                          />
+                          <View style={styles.financialEditActions}>
+                            <TouchableOpacity
+                              style={styles.financialCancelBtn}
+                              onPress={() => setIsEditingFurnishings(false)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.financialCancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.financialSaveBtn}
+                              onPress={handleSaveFurnishings}
+                              activeOpacity={0.85}
+                            >
+                              <Text style={styles.financialSaveText}>Save</Text>
+                            </TouchableOpacity>
                           </View>
-                        ))}
-                      </View>
+                        </View>
+                      ) : (
+                        <View style={styles.furnitureGrid}>
+                          {specs.furnishings.length === 0 ? (
+                            <Text style={styles.furnitureChipText}>None added yet. Tap Edit to list them.</Text>
+                          ) : null}
+                          {specs.furnishings.map((item) => (
+                            <View key={item} style={styles.furnitureChip}>
+                              <Feather name="check" size={Typography.iconSize.sm} color={Palette.accentText} />
+                              <Text style={styles.furnitureChipText}>{item}</Text>
+                            </View>
+                          ))}
+                        </View>
+                      )}
                     </View>
                   ) : null}
 

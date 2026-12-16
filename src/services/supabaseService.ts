@@ -9,6 +9,11 @@ import type {
   CustomerWorkspaceData,
   NotificationItem,
   OwnerProfile,
+  CustomerServiceRequest,
+  PropertyRule,
+  ResidentRoomFromOwner,
+  ServiceRequestPriority,
+  ServiceRequestStatus,
   RoomDepositOverride,
   RoomItem,
   RoomRentMeta,
@@ -179,6 +184,296 @@ export async function purgeLegacyMockStorage(): Promise<void> {
   } catch {
     // Ignore storage errors
   }
+}
+
+/**
+ * Removes every cached workspace, role and policy entry from the device and the
+ * in-memory caches. Call on sign-out so the next person using the phone cannot
+ * read the previous user's data (profile, bank details, rooms, payments).
+ */
+export async function clearLocalUserData(): Promise<void> {
+  ownerMemoryCache.clear();
+  customerMemoryCache.clear();
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const userKeyPrefixes = [
+      '@luvora_ws_',
+      '@luvora_cws_',
+      '@luvora_customer_workspace_',
+      '@luvora_role_',
+      '@luvora_deposit_unpaid_test_',
+      '@luvora_admin_rules',
+      '@luvora_room_agreements',
+    ];
+    const toRemove = keys.filter((key) => userKeyPrefixes.some((prefix) => key.startsWith(prefix)));
+    if (toRemove.length > 0) {
+      await AsyncStorage.multiRemove(toRemove);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export type OwnerFileBucket = 'tenant-documents' | 'tenant-assets';
+
+/**
+ * Uploads a picked file (local URI) to Supabase Storage under the owner's folder.
+ * tenant-documents is private (agreements); tenant-assets is public (rule images).
+ */
+export async function uploadOwnerFile(params: {
+  bucket: OwnerFileBucket;
+  ownerId: string;
+  folder: 'agreements' | 'rules';
+  uri: string;
+  fileName: string;
+  contentType: string;
+}): Promise<{ path: string; publicUrl: string | null }> {
+  const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const path = `${params.ownerId}/${params.folder}/${Date.now()}-${safeName}`;
+  const body = await fetch(params.uri).then((res) => res.arrayBuffer());
+  const { error } = await supabase.storage.from(params.bucket).upload(path, body, {
+    contentType: params.contentType,
+    upsert: false,
+  });
+  if (error) throw error;
+  const publicUrl =
+    params.bucket === 'tenant-assets'
+      ? supabase.storage.from(params.bucket).getPublicUrl(path).data.publicUrl
+      : null;
+  return { path, publicUrl };
+}
+
+/** Short-lived download link for a private document (e.g. a room agreement). */
+export async function getSignedDocumentUrl(path: string, expiresInSeconds = 300): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from('tenant-documents')
+    .createSignedUrl(path, expiresInSeconds);
+  if (error || !data?.signedUrl) throw error ?? new Error('Could not create download link');
+  return data.signedUrl;
+}
+
+/** House rules the resident's property owner has published. */
+export async function fetchResidentHouseRules(): Promise<PropertyRule[]> {
+  const { data, error } = await supabase.rpc('get_resident_house_rules');
+  if (error) throw error;
+  return Array.isArray(data) ? (data as PropertyRule[]) : [];
+}
+
+// ---------------------------------------------------------------------------
+// Shared service requests (one row seen by owner, staff and the room's resident)
+// ---------------------------------------------------------------------------
+
+/** Same rule as private.normalize_room_number: "Room A101" = "A101" = "a-101". */
+export function normalizeRoomNumber(value?: string | null): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/^\s*room\s*/, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+/** Payment reports a resident files until the owner records the payment. */
+export const RENT_PAYMENT_CATEGORY = 'Rent payment';
+export const DEPOSIT_PAYMENT_CATEGORY = 'Deposit payment';
+
+export interface ServiceRequestRow {
+  id: string;
+  owner_user_id: string;
+  room_number: string;
+  direction: 'to_owner' | 'to_resident';
+  created_by: string;
+  sender_name: string | null;
+  phone: string | null;
+  category: string;
+  title: string | null;
+  message: string;
+  priority: ServiceRequestPriority;
+  status: ServiceRequestStatus;
+  assigned_staff: string | null;
+  owner_note: string | null;
+  amount: number | null;
+  payment_mode: string | null;
+  owner_read: boolean;
+  owner_dismissed: boolean;
+  resident_read: boolean;
+  created_at: number;
+}
+
+export type ServiceRequestPatch = Partial<
+  Pick<
+    ServiceRequestRow,
+    'status' | 'assigned_staff' | 'owner_note' | 'owner_read' | 'owner_dismissed' | 'resident_read' | 'priority'
+  >
+>;
+
+export function formatRequestTimeLabel(createdAt: number, now = Date.now()): string {
+  const diffMin = Math.max(0, Math.round((now - createdAt) / 60000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin} min ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} hr ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 7) return `${diffDay} day${diffDay === 1 ? '' : 's'} ago`;
+  return formatShortDateLabel(new Date(createdAt));
+}
+
+function formatShortDateLabel(date: Date): string {
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+/** Owner / staff view of a shared request. */
+export function serviceRequestToNotification(row: ServiceRequestRow): NotificationItem {
+  const sender =
+    row.sender_name || (row.direction === 'to_owner' ? 'Resident' : 'Property Management');
+  return {
+    id: row.id,
+    type: 'customer',
+    title: `${sender} · ${row.room_number}`,
+    senderName: sender,
+    roomNumber: row.room_number,
+    phone: row.phone ?? undefined,
+    tag: row.category,
+    message: row.title && row.title !== row.message ? `${row.title}: ${row.message}` : row.message,
+    time: formatRequestTimeLabel(row.created_at),
+    createdAt: row.created_at,
+    isRead: row.owner_read,
+    priority: row.priority,
+    status: row.status,
+    assignedStaff: row.assigned_staff ?? undefined,
+  };
+}
+
+/** Resident view of a shared request. */
+export function serviceRequestToCustomerRequest(row: ServiceRequestRow): CustomerServiceRequest {
+  const fromOwner = row.direction === 'to_resident';
+  return {
+    id: row.id,
+    category: row.category,
+    // The owner's request form stores the room's resident as sender_name,
+    // so label owner requests by who actually sent them.
+    title: row.title || (fromOwner ? 'From property management' : row.category),
+    description: row.message,
+    priority: row.priority,
+    status: row.status,
+    createdAt: row.created_at,
+    timeLabel: formatRequestTimeLabel(row.created_at),
+    roomNumber: row.room_number,
+    assignedTo: row.assigned_staff ?? undefined,
+    ownerNote: row.owner_note ?? (fromOwner ? 'Sent by property management.' : undefined),
+    fromOwner,
+  };
+}
+
+/** All shared requests for an owner's property (RLS limits to owner/staff). */
+export async function fetchOwnerServiceRequests(ownerUserId: string): Promise<ServiceRequestRow[]> {
+  const { data, error } = await supabase
+    .from('service_requests')
+    .select('*')
+    .eq('owner_user_id', ownerUserId)
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) throw error;
+  return (data ?? []) as ServiceRequestRow[];
+}
+
+/** Requests for the signed-in resident's room (RLS limits to their room). */
+export async function fetchResidentServiceRequests(): Promise<ServiceRequestRow[]> {
+  const { data, error } = await supabase
+    .from('service_requests')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return (data ?? []) as ServiceRequestRow[];
+}
+
+export async function insertServiceRequest(input: {
+  ownerUserId?: string;
+  roomNumber: string;
+  direction: 'to_owner' | 'to_resident';
+  senderName?: string;
+  phone?: string;
+  category: string;
+  title?: string;
+  message: string;
+  priority?: ServiceRequestPriority;
+  status?: ServiceRequestStatus;
+  assignedStaff?: string;
+  amount?: number;
+  paymentMode?: string;
+}): Promise<ServiceRequestRow> {
+  const { data, error } = await supabase
+    .from('service_requests')
+    .insert(
+      stripUndefined({
+        // For resident requests the server fills in the owner and room.
+        owner_user_id: input.ownerUserId ?? '',
+        room_number: input.roomNumber,
+        direction: input.direction,
+        sender_name: input.senderName,
+        phone: input.phone,
+        category: input.category,
+        title: input.title,
+        message: input.message,
+        priority: input.priority ?? 'Normal',
+        status: input.status ?? 'Open',
+        assigned_staff: input.assignedStaff,
+        amount: input.amount,
+        payment_mode: input.paymentMode,
+        // The author has obviously read their own request.
+        owner_read: input.direction === 'to_resident',
+        resident_read: input.direction === 'to_owner',
+      })
+    )
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as ServiceRequestRow;
+}
+
+/**
+ * Calls onChange whenever a request the signed-in user can see changes
+ * (Supabase Realtime respects the table's RLS). Returns an unsubscribe function.
+ */
+export function subscribeServiceRequests(channelName: string, onChange: () => void): () => void {
+  try {
+    const channel = supabase
+      .channel(`service-requests-${channelName}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_requests' }, () => {
+        onChange();
+      })
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  } catch {
+    return () => {};
+  }
+}
+
+export async function updateServiceRequest(id: string, patch: ServiceRequestPatch): Promise<void> {
+  const { error } = await supabase.from('service_requests').update(patch).eq('id', id);
+  if (error) throw error;
+}
+
+export async function deleteServiceRequestRow(id: string): Promise<void> {
+  const { error } = await supabase.from('service_requests').delete().eq('id', id);
+  if (error) throw error;
+}
+
+/** The owner's furnishings and uploaded agreement for the resident's own room. */
+export async function fetchResidentRoomFromOwner(): Promise<ResidentRoomFromOwner> {
+  const { data, error } = await supabase.rpc('get_resident_room_from_owner');
+  if (error) throw error;
+  const value = (data ?? {}) as Partial<ResidentRoomFromOwner>;
+  return {
+    furnishings: Array.isArray(value.furnishings) ? value.furnishings : null,
+    agreement: value.agreement && value.agreement.storagePath ? value.agreement : null,
+    deposit: value.deposit && typeof value.deposit === 'object' ? value.deposit : null,
+    depositAmount: typeof value.depositAmount === 'string' ? value.depositAmount : null,
+    ownerRoom: value.ownerRoom && typeof value.ownerRoom === 'object' ? value.ownerRoom : null,
+    rentMeta: value.rentMeta && typeof value.rentMeta === 'object' ? value.rentMeta : null,
+    rentCycleDay: typeof value.rentCycleDay === 'string' ? value.rentCycleDay : null,
+  };
 }
 
 async function loadOwnerLocalCache(uid: string): Promise<OwnerWorkspaceRow | null> {

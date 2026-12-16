@@ -191,6 +191,10 @@ export default function CustomerHomeView({ onNavigatePage }: CustomerHomeViewPro
               >
                 {deposit.status === 'Held' || deposit.status === 'Paid'
                   ? 'Held · Refundable'
+                  : deposit.status === 'Refunded'
+                  ? 'Refunded'
+                  : deposit.status === 'Pending'
+                  ? 'Pending · Owner to confirm'
                   : 'Due · Tap to pay'}
               </Text>
             </TouchableOpacity>
